@@ -1074,9 +1074,8 @@ CREATE TABLE `music_record` (
 DROP TABLE IF EXISTS `music_search_sql`;
 CREATE TABLE `music_search_sql` (
   `id` int NOT NULL AUTO_INCREMENT COMMENT '主键',
-  `search_id` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '搜索会话ID（前端生成，与 agent 的 chatId 对齐）',
   `user_id` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '用户ID',
-  `keyword` varchar(500) COLLATE utf8mb4_general_ci NOT NULL COMMENT '生成 SQL 时的搜索关键词',
+  `keyword` varchar(500) COLLATE utf8mb4_general_ci NOT NULL COMMENT '搜索关键词（命中后直接复用其 sql_condition，分页只在外层加 LIMIT）',
   `model_id` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '生成 SQL 使用的大模型ID',
   `sql_condition` text COLLATE utf8mb4_general_ci NOT NULL COMMENT '大模型生成的 WHERE 条件',
   `search_keyword` varchar(255) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '大模型提取的关键词',
@@ -1085,8 +1084,8 @@ CREATE TABLE `music_search_sql` (
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_search_user` (`search_id`,`user_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='智能搜索SQL缓存表';
+  UNIQUE KEY `uk_keyword_user` (`keyword`(255),`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='智能搜索SQL缓存表';
 
 -- ----------------------------
 -- Table structure for music_user_play_stat

@@ -160,8 +160,7 @@ public class MusicController {
     // 搜索音乐：searchMode=normal（默认，走缓存）/ smart（大模型智能搜索，不缓存）
     @Cacheable(value = "music",
             key = "'searchMusic:' + #userId + ':' + #keyword + ':' + #pageNum + ':' + #pageSize"
-                    + " + ':' + (#searchMode == null ? 'normal' : #searchMode) + ':' + (#modelId == null ? '' : #modelId)"
-                    + " + ':' + (#searchId == null ? '' : #searchId)",
+                    + " + ':' + (#searchMode == null ? 'normal' : #searchMode) + ':' + (#modelId == null ? '' : #modelId)",
             condition = "#searchMode == null || #searchMode != 'smart'")
     @GetMapping("/music/searchMusic")
     public ResultEntity searchMusic(
@@ -170,10 +169,9 @@ public class MusicController {
             @RequestParam(name = "pageNum", required = true) int pageNum,
             @RequestParam(name = "pageSize", required = true) int pageSize,
             @RequestParam(name = "searchMode", required = false, defaultValue = "normal") String searchMode,
-            @RequestParam(name = "modelId", required = false) String modelId,
-            @RequestParam(name = "searchId", required = false) String searchId
+            @RequestParam(name = "modelId", required = false) String modelId
     ) {
-        return musicService.searchMusic(userId, keyword, pageNum, pageSize, searchMode, modelId, searchId);
+        return musicService.searchMusic(userId, keyword, pageNum, pageSize, searchMode, modelId);
     }
 
     // 搜素音乐

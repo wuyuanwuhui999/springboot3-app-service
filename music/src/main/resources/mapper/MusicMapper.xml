@@ -240,7 +240,7 @@
         where t1.song_name like concat('%',#{keyword},'%') or t1.author_name like concat('%',#{keyword},'%') or
         t1.album_name like concat('%',#{keyword},'%')
         <!-- 排序：播放量降序（music_play_stat.play_count），再按上架时间升序（music.create_time）；无统计按 0 处理 -->
-        ORDER BY IFNULL(ps.play_count, 0) DESC, t1.create_time ASC
+        ORDER BY IFNULL(ps.play_count, 0) DESC, t1.create_time ASC, t1.id ASC
         LIMIT #{start}, #{pageSize}
     </select>
 
@@ -511,19 +511,19 @@
         limit 1
     </select>
 
-    <select id="getMusicSearchSql" resultType="MusicSearchSqlEntity">
-        select id, search_id, user_id, keyword, model_id, sql_condition,
+    <select id="getMusicSearchSqlByKeyword" resultType="MusicSearchSqlEntity">
+        select id, user_id, keyword, model_id, sql_condition,
                search_keyword, search_type, explanation, create_time, update_time
         from music_search_sql
-        where search_id = #{searchId} and user_id = #{userId}
+        where keyword = #{keyword} and user_id = #{userId}
         limit 1
     </select>
 
     <insert id="insertMusicSearchSql">
         insert into music_search_sql
-            (search_id, user_id, keyword, model_id, sql_condition, search_keyword, search_type, explanation, create_time, update_time)
+            (user_id, keyword, model_id, sql_condition, search_keyword, search_type, explanation, create_time, update_time)
         values
-            (#{searchId}, #{userId}, #{keyword}, #{modelId}, #{sqlCondition}, #{searchKeyword}, #{searchType}, #{explanation}, now(), now())
+            (#{userId}, #{keyword}, #{modelId}, #{sqlCondition}, #{searchKeyword}, #{searchType}, #{explanation}, now(), now())
         on duplicate key update
             keyword = values(keyword),
             model_id = values(model_id),
@@ -535,7 +535,7 @@
     </insert>
 
     <delete id="deleteMusicSearchSql">
-        delete from music_search_sql where search_id = #{searchId} and user_id = #{userId}
+        delete from music_search_sql where keyword = #{keyword} and user_id = #{userId}
     </delete>
 
     <!-- sqlCondition 走 ${} 拼接（已通过 SqlConditionValidator 只读白名单校验），值仍用 #{} 预编译绑定 -->
@@ -552,7 +552,7 @@
         LEFT JOIN music_play_stat ps ON ps.music_id = music.id
         WHERE ${sqlCondition}
         <!-- DISTINCT 时 ORDER BY 只能引用 SELECT 列表里的列/别名，否则 MySQL 报 3065 -->
-        ORDER BY play_count_total DESC, music.create_time ASC
+        ORDER BY play_count_total DESC, music.create_time ASC, music.id ASC
         LIMIT #{start}, #{pageSize}
     </select>
 

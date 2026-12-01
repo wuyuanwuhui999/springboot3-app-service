@@ -218,12 +218,12 @@ public class MusiceService implements IMusicService {
     @Override
     public ResultEntity searchMusic(String userId, String keyword, int pageNum, int pageSize){
         // 老签名：默认普通模式，保持原逻辑
-        return searchMusic(userId, keyword, pageNum, pageSize, "normal", null, null);
+        return searchMusic(userId, keyword, pageNum, pageSize, "normal", null);
     }
 
     @Override
     public ResultEntity searchMusic(String userId, String keyword, int pageNum, int pageSize,
-                                    String searchMode, String modelId, String searchId) {
+                                    String searchMode, String modelId) {
         if (pageSize > 500) pageSize = 500;
         if (pageNum < 1) pageNum = 1;
 
@@ -231,7 +231,7 @@ public class MusiceService implements IMusicService {
         if (!"smart".equalsIgnoreCase(searchMode)) {
             return normalSearch(userId, keyword, pageNum, pageSize, null);
         }
-        return smartSearch(userId, keyword, pageNum, pageSize, modelId, searchId);
+        return smartSearch(userId, keyword, pageNum, pageSize, modelId);
     }
 
     /** 普通搜索（智能模式的降级目标） */
@@ -246,38 +246,35 @@ public class MusiceService implements IMusicService {
     }
 
     /**
-     * 智能搜索：按 searchId 复用缓存 → 生成 → 校验 → 分页执行。
+     * 智能搜索：按 keyword 复用缓存 → 没有则生成 → 校验 → 分页执行。
      * <p>
      * 任何一步拿不到有效 SQL（未传参、模型不可用、无查询条件、条件不合法、执行失败）
      * 都回落到普通搜索，并在 msg 里给出可读提示；异常细节只写日志。
      */
     private ResultEntity smartSearch(String userId, String keyword, int pageNum, int pageSize,
-                                     String modelId, String searchId) {
+                                     String modelId) {
         if (!org.springframework.util.StringUtils.hasText(modelId)) {
             return normalSearch(userId, keyword, pageNum, pageSize, "智能搜索缺少 modelId，已使用普通搜索");
         }
-        if (!org.springframework.util.StringUtils.hasText(searchId)) {
-            return normalSearch(userId, keyword, pageNum, pageSize, "智能搜索缺少 searchId，已使用普通搜索");
-        }
+        String cacheKey = keyword.trim();
 
         try {
-            // ---- 1. 复用：同一 searchId + 同一 keyword 直接用缓存的 SQL ----
-            MusicSearchSqlEntity cached = musicMapper.getMusicSearchSql(searchId, userId);
-            if (cached != null && keyword.trim().equals(
-                    cached.getKeyword() == null ? "" : cached.getKeyword().trim())) {
+            // ---- 1. 复用：按关键词查缓存（命中就直接套 LIMIT 分页，不再调大模型）----
+            MusicSearchSqlEntity cached = musicMapper.getMusicSearchSqlByKeyword(cacheKey, userId);
+            if (cached != null) {
                 String reason = SqlConditionValidator.validate(cached.getSqlCondition());
                 if (reason == null) {
                     try {
-                        log.info("[SmartSearch] 复用缓存: searchId={}, userId={}", searchId, userId);
+                        log.info("[SmartSearch] 命中关键词缓存: keyword={}, userId={}", cacheKey, userId);
                         return executeSmartQuery(userId, keyword, pageNum, pageSize,
                                 cached.getSqlCondition(), "智能搜索：复用已保存的查询条件");
                     } catch (Exception e) {
                         log.warn("[SmartSearch] 缓存 SQL 执行失败，删除缓存后重新生成: {}", e.getMessage());
-                        musicMapper.deleteMusicSearchSql(searchId, userId);
+                        musicMapper.deleteMusicSearchSql(cacheKey, userId);
                     }
                 } else {
                     log.warn("[SmartSearch] 缓存的查询条件不合法（{}），重新生成", reason);
-                    musicMapper.deleteMusicSearchSql(searchId, userId);
+                    musicMapper.deleteMusicSearchSql(cacheKey, userId);
                 }
             }
 
@@ -317,9 +314,8 @@ public class MusiceService implements IMusicService {
 
             // ---- 4. 写缓存 ----
             MusicSearchSqlEntity cache = new MusicSearchSqlEntity();
-            cache.setSearchId(searchId.trim());
             cache.setUserId(userId);
-            cache.setKeyword(keyword);
+            cache.setKeyword(cacheKey);
             cache.setModelId(modelId.trim());
             cache.setSqlCondition(condition);
             cache.setSearchKeyword(asString(intent.get("search_keyword")));
@@ -333,7 +329,7 @@ public class MusiceService implements IMusicService {
                         "智能搜索：已生成查询条件");
             } catch (Exception e) {
                 log.error("[SmartSearch] 执行生成的 SQL 失败: {}", e.getMessage(), e);
-                musicMapper.deleteMusicSearchSql(searchId, userId);
+                musicMapper.deleteMusicSearchSql(cacheKey, userId);
                 return normalSearch(userId, keyword, pageNum, pageSize,
                         "智能搜索执行失败，已使用普通搜索");
             }

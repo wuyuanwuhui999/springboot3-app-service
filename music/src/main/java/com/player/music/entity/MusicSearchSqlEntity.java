@@ -5,7 +5,7 @@ import lombok.Data;
 /**
  * 智能搜索 SQL 缓存（表 music_search_sql）。
  * <p>
- * 同一个 searchId 只让大模型生成一次 SQL，分页时复用；
+ * 同一个 keyword 只让大模型生成一次 SQL，分页时按 keyword 复用；
  * 查询/复用一律带 user_id，避免跨用户复用别人生成的 SQL。
  */
 @Data
@@ -14,13 +14,10 @@ public class MusicSearchSqlEntity {
     /** 主键 */
     private Integer id;
 
-    /** 搜索会话ID（前端生成，与 agent 的 chatId 对齐） */
-    private String searchId;
-
-    /** 用户ID */
+    /** 用户ID（与 keyword 一起唯一） */
     private String userId;
 
-    /** 生成 SQL 时的搜索关键词 */
+    /** 搜索关键词：命中后直接复用其 sqlCondition，分页只在外层加 LIMIT */
     private String keyword;
 
     /** 生成 SQL 使用的大模型ID */
