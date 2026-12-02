@@ -262,6 +262,7 @@
   - `smart`：调用大模型把关键词转成 SQL 条件后执行；**任何一步异常都会自动降级回 `normal`**，并在 `msg` 里说明
 - 智能搜索流程：按 `keyword` 查缓存 → 命中则复用；未命中原生（LLM）→ 校验（只读白名单）→ 存表 → 分页执行
   - 复用：`music_search_sql` 表按 `keyword` + `userId` 唯一；命中就直接用已保存的 `sql_condition`，仅在 SQL 外层加 `LIMIT/OFFSET` 分页（`msg = 智能搜索：复用已保存的查询条件`），**同一关键词翻多少页都只调一次大模型**
+  - 落库内容：`music_search_sql.sql_condition` 存 WHERE 条件（执行时仍由 `music_sql_builder` 拼装 SELECT/JOIN/ORDER/LIMIT），`full_sql` 同时存一份拼装后的完整 SQL（SELECT+JOIN+WHERE+ORDER，不含 LIMIT），方便直接在库里看最终语句
   - 生成：按 `modelId` 取模型配置调用大模型；**用的是「智能搜索专用提示词」**——只有 `action = search / none`，不含 agent 模块的工具调用（`action = tool`，收藏夹/分享等）规则与示例，避免搜索场景下模型输出工具意图
   - 校验：禁止分号/注释/`INSERT/UPDATE/DELETE/DROP` 等；只允许 `music`、`music_like`、`music_favorite_list`、`music_category`、`music_category_relation`；值一律走 `:keyword` / `:user_id` 绑定
   - 执行：`music_play_stat.play_count` 降序 + `music.create_time` 升序排序，返回结构与普通搜索一致，`total` 也会返回

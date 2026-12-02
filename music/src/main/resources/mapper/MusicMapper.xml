@@ -512,7 +512,7 @@
     </select>
 
     <select id="getMusicSearchSqlByKeyword" resultType="MusicSearchSqlEntity">
-        select id, user_id, keyword, model_id, sql_condition,
+        select id, user_id, keyword, model_id, sql_condition, full_sql,
                search_keyword, search_type, explanation, create_time, update_time
         from music_search_sql
         where keyword = #{keyword} and user_id = #{userId}
@@ -521,13 +521,14 @@
 
     <insert id="insertMusicSearchSql">
         insert into music_search_sql
-            (user_id, keyword, model_id, sql_condition, search_keyword, search_type, explanation, create_time, update_time)
+            (user_id, keyword, model_id, sql_condition, full_sql, search_keyword, search_type, explanation, create_time, update_time)
         values
-            (#{userId}, #{keyword}, #{modelId}, #{sqlCondition}, #{searchKeyword}, #{searchType}, #{explanation}, now(), now())
+            (#{userId}, #{keyword}, #{modelId}, #{sqlCondition}, #{fullSql}, #{searchKeyword}, #{searchType}, #{explanation}, now(), now())
         on duplicate key update
             keyword = values(keyword),
             model_id = values(model_id),
             sql_condition = values(sql_condition),
+            full_sql = values(full_sql),
             search_keyword = values(search_keyword),
             search_type = values(search_type),
             explanation = values(explanation),

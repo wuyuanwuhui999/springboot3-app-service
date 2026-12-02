@@ -23,8 +23,11 @@ public class MusicSearchSqlEntity {
     /** 生成 SQL 使用的大模型ID */
     private String modelId;
 
-    /** 大模型生成的 WHERE 条件 */
+    /** 大模型生成的 WHERE 条件（执行时由 Mapper XML 拼装） */
     private String sqlCondition;
+
+    /** 写缓存时拼装出的完整 SQL（SELECT/JOIN/WHERE/ORDER，不含 LIMIT，分页由服务端追加） */
+    private String fullSql;
 
     /** 大模型提取的关键词 */
     private String searchKeyword;

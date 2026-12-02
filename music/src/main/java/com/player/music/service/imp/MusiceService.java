@@ -12,6 +12,7 @@ import com.player.music.entity.MusicSearchSqlEntity;
 import com.player.music.mapper.MusicMapper;
 import com.player.music.service.IMusicService;
 import com.player.music.service.LlmSearchService;
+import com.player.music.utils.MusicSmartSqlBuilder;
 import com.player.music.utils.SqlConditionValidator;
 import com.player.common.entity.ChatModelEntity;
 import lombok.extern.slf4j.Slf4j;
@@ -264,6 +265,11 @@ public class MusiceService implements IMusicService {
             if (cached != null) {
                 String reason = SqlConditionValidator.validate(cached.getSqlCondition());
                 if (reason == null) {
+                    // 兼容存量的老缓存行：full_sql 为空时补一份完整 SQL
+                    if (cached.getFullSql() == null || cached.getFullSql().trim().isEmpty()) {
+                        cached.setFullSql(MusicSmartSqlBuilder.baseSql(cached.getSqlCondition()));
+                        musicMapper.insertMusicSearchSql(cached);
+                    }
                     try {
                         log.info("[SmartSearch] 命中关键词缓存: keyword={}, userId={}", cacheKey, userId);
                         return executeSmartQuery(userId, keyword, pageNum, pageSize,
@@ -318,6 +324,8 @@ public class MusiceService implements IMusicService {
             cache.setKeyword(cacheKey);
             cache.setModelId(modelId.trim());
             cache.setSqlCondition(condition);
+            // 同时存一份拼装后的完整 SQL（不含 LIMIT），方便在库里直接看到最终语句；执行仍走 sql_condition
+            cache.setFullSql(MusicSmartSqlBuilder.baseSql(condition));
             cache.setSearchKeyword(asString(intent.get("search_keyword")));
             cache.setSearchType(asString(intent.get("search_type")));
             cache.setExplanation(asString(intent.get("explanation")));
