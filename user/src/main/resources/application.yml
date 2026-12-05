@@ -72,8 +72,8 @@ spring:
   config:
     # Spring Cloud 2021+的新配置方式
     import:
-      - optional:nacos:common-config.yml?group=DEFAULT_GROUP
-      - optional:nacos:${spring.application.name}.yml?group=DEFAULT_GROUP
+      - optional:nacos:common-config.yaml?group=DEFAULT_GROUP
+      - optional:nacos:${spring.application.name}.yaml?group=DEFAULT_GROUP
 
   cloud:
     compatibility-verifier:

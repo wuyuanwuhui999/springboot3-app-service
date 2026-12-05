@@ -6,6 +6,11 @@ spring:
     name: gateway
   main:
     web-application-type: reactive
+  # Nacos 配置中心（Spring Boot 3 / Spring Cloud 2022+ 必须用 config.import 才生效）
+  config:
+    import:
+      - optional:nacos:common-config.yaml?group=DEFAULT_GROUP
+      - optional:nacos:${spring.application.name}.yaml?group=DEFAULT_GROUP
   cloud:
     nacos:
       # 服务发现配置

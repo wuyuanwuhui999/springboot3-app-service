@@ -13,9 +13,11 @@ spring:
   application:
     name: tenant-service
 
-  # 关键：添加这一行配置
+  # 公共配置 + 服务级配置（Spring Boot 3 / Spring Cloud 2022+ 必须用 config.import 才生效）
   config:
-    import: optional:nacos:${spring.application.name}.yaml
+    import:
+      - optional:nacos:common-config.yaml?group=DEFAULT_GROUP
+      - optional:nacos:${spring.application.name}.yaml?group=DEFAULT_GROUP
 
   redis:
     database: 0
