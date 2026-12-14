@@ -405,7 +405,10 @@
         update_time,
         label,
         lyrics,
-        permission
+        need_vip,
+        duration,
+        local_play_url,
+        local_preview_url
     FROM
         music
     WHERE
@@ -565,6 +568,16 @@
         LEFT JOIN music_favorite_directory mfd ON mfd.id = mfl.favorite_id AND mfd.user_id = #{userId}
         LEFT JOIN music_play_stat ps ON ps.music_id = music.id
         WHERE ${sqlCondition}
+    </select>
+
+    <!-- 用户会员记录（music_user_vip，一人一条） -->
+    <select id="getMusicUserVip" resultType="com.player.music.entity.MusicUserVipEntity">
+        select id, user_id as userId, vip_level as vipLevel, start_time as startTime, expire_time as expireTime,
+               is_forever as isForever, last_package_id as lastPackageId, last_order_no as lastOrderNo,
+               create_time as createTime, update_time as updateTime
+        from music_user_vip
+        where user_id = #{userId}
+        limit 1
     </select>
 
 </mapper>

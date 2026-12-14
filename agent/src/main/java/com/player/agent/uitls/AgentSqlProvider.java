@@ -18,7 +18,9 @@ public class AgentSqlProvider {
                 + "similar_audio_id AS similarAudioId, is_hot AS isHot, album_audio_id AS albumAudioId, "
                 + "audio_group_id AS audioGroupId, cover, play_url AS playUrl, "
                 + "local_play_url AS localPlayUrl, source_name AS sourceName, source_url AS sourceUrl, "
-                + "create_time AS createTime, update_time AS updateTime, label, lyrics, permission "
+                + "create_time AS createTime, update_time AS updateTime, label, lyrics, "
+                + "duration, need_vip AS needVip, local_play_url AS localPlayUrl, "
+                + "local_preview_url AS localPreviewUrl "
                 + "FROM music WHERE 1=1 ");
 
         if (conditions.containsKey("songName")) {

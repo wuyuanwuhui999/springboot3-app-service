@@ -121,4 +121,7 @@ public interface MusicMapper {
     List<MusicEntity> getRecommendMusicByLabels(@Param("musicId") int musicId, @Param("labels") List<String> labels, @Param("userId") String userId, @Param("start") int start, @Param("pageSize") int pageSize);
 
     List<MusicEntity> getRecommendMusicByAuthorId(@Param("authorId") String authorId, @Param("excludeMusicId") int excludeMusicId, @Param("userId") String userId, @Param("start") int start, @Param("pageSize") int pageSize);
+
+    /** 查用户的会员记录（music_user_vip，一人一条；没有记录返回 null） */
+    MusicUserVipEntity getMusicUserVip(@Param("userId") String userId);
 }

@@ -81,7 +81,7 @@ public class AgentUtils {
 
                 // 步骤4：把 SQL 查询结果以 <music> 标签追加在回答末尾，供前端解析生成音乐列表
                 //        （无数据时 buildMusicTag 返回空串 -> 不输出该标签）
-                String musicTag = buildMusicTag(sqlResult.getData());
+                String musicTag = buildMusicTag(sqlResult.getData(), userId);
                 return musicTag.isEmpty() ? answerFlux : answerFlux.concatWith(Flux.just(musicTag));
             } catch (Exception e) {
                 log.error("处理聊天时发生错误", e);
@@ -210,9 +210,17 @@ public class AgentUtils {
      * 无数据时返回空串（调用方据此不输出该标签）。
      * 字段用 camelCase，与音乐模块接口返回的音乐对象保持一致，前端可复用同一个类型。
      */
-    private static String buildMusicTag(List<Map<String, Object>> data) {
+    private static String buildMusicTag(List<Map<String, Object>> data, String userId) {
         if (data == null || data.isEmpty()) {
             return "";
+        }
+
+        boolean isVip = true;
+        try {
+            isVip = agentMapper != null && agentMapper.isVipUser(userId) > 0;
+        } catch (Exception e) {
+            log.warn("查询会员状态失败，按非会员屏蔽播放地址: {}", e.getMessage());
+            isVip = false;
         }
 
         List<Map<String, Object>> items = new ArrayList<>();
@@ -225,8 +233,21 @@ public class AgentUtils {
             item.put("authorName", pick(row, "authorName", "author_name"));
             item.put("albumName", pick(row, "albumName", "album_name"));
             item.put("cover", pick(row, "cover"));
-            item.put("playUrl", pick(row, "playUrl", "play_url"));
             item.put("label", pick(row, "label"));
+            item.put("duration", pick(row, "duration"));
+
+            Object needVipRaw = pick(row, "needVip", "need_vip");
+            boolean needVip = "1".equals(String.valueOf(needVipRaw));
+            item.put("needVip", needVip ? 1 : 0);
+
+            // 非会员：会员专享歌曲不下发完整播放地址，playUrl 换成试听地址
+            Object playUrl = pick(row, "playUrl", "play_url");
+            if (!isVip && needVip) {
+                Object preview = pick(row, "localPreviewUrl", "local_preview_url");
+                playUrl = (preview == null || String.valueOf(preview).isEmpty()) ? null : preview;
+                item.put("isPreview", true);
+            }
+            item.put("playUrl", playUrl);
             items.add(item);
         }
 

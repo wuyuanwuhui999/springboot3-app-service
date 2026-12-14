@@ -10,7 +10,7 @@ import java.util.Date;
 import java.util.List;
 
 public interface IMusicService {
-    ResultEntity getKeywordMusic();
+    ResultEntity getKeywordMusic(String userId);
 
     ResultEntity getMusicCategory();
 
@@ -50,7 +50,7 @@ public interface IMusicService {
     ResultEntity searchMusic(String userId, String keyword, int pageNum, int pageSize,
                              String searchMode, String modelId);
 
-    ResultEntity queryMusic(String songName,String authorName,String albumName,String language,Date publishStart,String label,int pageNum,int pageSize);
+    ResultEntity queryMusic(String songName,String authorName,String albumName,String language,Date publishStart,String label,int pageNum,int pageSize,String userId);
 
     ResultEntity getMusicAuthorCategory();
 

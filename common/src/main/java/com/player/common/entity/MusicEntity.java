@@ -73,7 +73,7 @@ public class MusicEntity {
     @Schema(description = "网络播放地址")
     private String playUrl;
 
-    @Schema(description = "本地播放地址")
+    @Schema(description = "本地播放地址（完整地址；非会员访问会员歌曲时为试听地址）")
     private String localPlayUrl;
 
     @Schema(description = "歌曲来源")
@@ -94,8 +94,17 @@ public class MusicEntity {
     @Schema(description = "歌词")
     private String lyrics;
 
-    @Schema(description = "播放权限")
-    private int permission;
+    @Schema(description = "是否需要会员：1=会员专享 0=免费")
+    private Integer needVip;
+
+    @Schema(description = "歌曲总时长（秒）")
+    private Integer duration;
+
+    @Schema(description = "本地试听地址（非会员播放这个）")
+    private String localPreviewUrl;
+
+    @Schema(description = "本次返回的 localPlayUrl 是否试听地址（非会员遇到会员歌曲时为 true）")
+    private Boolean isPreview;
 
     @Schema(description = "是否是喜欢，0表示不在喜欢的列表中，1表示在喜欢的列表中，在music表中没有这个字段，是扩展的字段")
     private int isLike;

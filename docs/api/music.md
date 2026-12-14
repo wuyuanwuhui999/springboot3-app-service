@@ -419,6 +419,34 @@
 }
 ```
 
+## 会员与试听（VIP 播放限制）
+
+**模型**：部分歌曲需要会员才能播放完整版。相关字段在 `music` 表上：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| need_vip | tinyint | 是否需要会员：1=会员专享 0=免费（默认 0） |
+| local_play_url | varchar(255) | 本地播放地址（**完整播放地址**） |
+| local_preview_url | varchar(255) | 本地试听地址（非会员播放这个） |
+| duration | int | 歌曲总时长（秒），前端直接读，不用解析音频 |
+
+**接口返回规则（服务端统一处理，完整地址绝不下发给非会员）**：
+
+| 用户 | 歌曲 | localPlayUrl | isPreview | needVip |
+|------|------|--------------|-----------|---------|
+| 会员 | 任意 | 完整地址 | false/null | 0 或 1 |
+| 非会员 | need_vip=0（免费） | 完整地址 | false/null | 0 |
+| 非会员 | need_vip=1（会员） | **local_preview_url（试听地址）**；试听地址为空时为 null | true | 1 |
+
+- 会员判断来源：`music_user_vip` 表，`is_forever=1` 或 `expire_time > now()` 即为有效会员；无记录/已过期均按非会员处理。
+- 覆盖接口：所有返回音乐对象的接口（搜索、按分类、按歌手、播放记录、点赞、收藏夹音乐、猜你喜欢、多条件查询、智能搜索）以及 agent 的 `<music>` 标签（`playUrl` 同样按会员状态替换为试听地址，并带 `needVip` / `duration` / `isPreview`）。
+- 音量为列表里没有 `need_vip=1` 的歌曲时不会查会员表（零额外查询）。
+- 返回里新增字段：`needVip`、`duration`、`localPreviewUrl`、`isPreview`。
+- `duration` 由 `test/update_music_duration.py` 批量从本地音频文件（ffprobe）回填（FastAPI 项目 `test/` 目录，手动执行）。
+
+**会员相关表**（已建）：`music_vip_package`（套餐）、`music_user_vip`（用户会员/到期时间）、`music_vip_order`（订单）。
+`music_vip_song` 表与 `music.permission` 字段已删除（改用 `music` 表上的 `need_vip` / `local_preview_url`）。
+
 ## 请求体实体字段
 
 **MusicRecordEntity**
@@ -474,14 +502,16 @@
 | audio_group_id | int | 是 |  | 专辑id |
 | cover | varchar(255) | 是 |  | 歌曲图片 |
 | play_url | varchar(255) | 是 |  | 网络播放地址 |
-| local_play_url | varchar(255) | 是 |  | 本地播放地址 |
+| local_play_url | varchar(255) | 是 |  | 本地播放地址（完整地址） |
+| local_preview_url | varchar(255) | 是 |  | 本地试听地址（非会员播放这个） |
+| need_vip | tinyint | 否 |  | 是否需要会员：1=会员专享 0=免费 |
+| duration | int | 否 |  | 歌曲总时长（秒） |
 | source_name | varchar(255) | 是 |  | 播放源 |
 | source_url | varchar(1000) | 是 |  | 播放地址 |
 | create_time | datetime | 是 |  | 创建时间 |
 | update_time | datetime | 是 |  | 更新时间 |
 | label | varchar(255) | 是 |  | 标签 |
 | lyrics | text | 是 |  | 歌词 |
-| permission | int | 是 |  | 播放权限 |
 
 ### 2. music_like
 

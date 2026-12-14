@@ -14,6 +14,8 @@ import com.player.music.service.IMusicService;
 import com.player.music.service.LlmSearchService;
 import com.player.music.utils.MusicSmartSqlBuilder;
 import com.player.music.utils.SqlConditionValidator;
+import com.player.music.utils.VipMaskUtils;
+import com.player.music.entity.MusicUserVipEntity;
 import com.player.common.entity.ChatModelEntity;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,6 +40,42 @@ public class MusiceService implements IMusicService {
     @Autowired
     private LlmSearchService llmSearchService;
 
+    /** 当前用户是否是有效会员（is_forever=1 或 expire_time > now()；无记录/过期/异常都算非会员） */
+    private boolean isVip(String userId) {
+        if (userId == null || userId.trim().isEmpty()) {
+            return false;
+        }
+        try {
+            MusicUserVipEntity vip = musicMapper.getMusicUserVip(userId);
+            if (vip == null) {
+                return false;
+            }
+            if (Integer.valueOf(1).equals(vip.getIsForever())) {
+                return true;
+            }
+            return vip.getExpireTime() != null && vip.getExpireTime().after(new Date());
+        } catch (Exception e) {
+            // 查会员状态失败时按非会员处理：宁可多给试听，也不要把完整地址漏给非会员
+            log.warn("查询用户会员状态失败，按非会员屏蔽播放地址: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 非会员：会员专享歌曲（need_vip=1）的 localPlayUrl 换成 localPreviewUrl（试听地址），
+     * isPreview=true；完整地址绝不下发。列表里没有会员专享歌曲时直接返回，不查会员表。
+     */
+    private List<MusicEntity> maskVipSongs(List<MusicEntity> list, String userId) {
+        if (list == null || list.isEmpty() || !VipMaskUtils.hasAnyVip(list)) {
+            return list;
+        }
+        if (isVip(userId)) {
+            return list;
+        }
+        VipMaskUtils.mask(list);
+        return list;
+    }
+
     /**
      * @author: wuwenqiang
      * @methodsName: getKeywordMusic
@@ -46,8 +84,12 @@ public class MusiceService implements IMusicService {
      * @date: 2023-05-25 20:55
      */
     @Override
-    public ResultEntity getKeywordMusic() {
-        return ResultUtil.success(musicMapper.getKeywordMusic());
+    public ResultEntity getKeywordMusic(String userId) {
+        MusicEntity music = musicMapper.getKeywordMusic();
+        if (music != null && !isVip(userId)) {
+            VipMaskUtils.maskOne(music);
+        }
+        return ResultUtil.success(music);
     }
 
     /**
@@ -73,7 +115,7 @@ public class MusiceService implements IMusicService {
     public ResultEntity getMusicListByCategoryId(int categoryId, int pageNum, int pageSize, boolean isRedis, String userId) {
         if (pageSize > 500) pageSize = 500;
         int start = (pageNum - 1) * pageSize;
-        ResultEntity resultEntity = ResultUtil.success(musicMapper.getMusicListByCategoryId(categoryId, start, pageSize, userId));
+        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(musicMapper.getMusicListByCategoryId(categoryId, start, pageSize, userId), userId));
         Long musicTotalByCategoryId = musicMapper.getMusicTotalByCategoryId(categoryId);
         resultEntity.setTotal(musicTotalByCategoryId);
         return resultEntity;
@@ -93,7 +135,7 @@ public class MusiceService implements IMusicService {
     public ResultEntity getMusicListByAuthorId(String userId,String authorId,String authorName, int pageNum, int pageSize) {
         if (pageSize > 500) pageSize = 500;
         int start = (pageNum - 1) * pageSize;
-        ResultEntity resultEntity = ResultUtil.success(musicMapper.getMusicListByAuthorId(userId,authorId,authorName, start, pageSize));
+        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(musicMapper.getMusicListByAuthorId(userId,authorId,authorName, start, pageSize), userId));
         Long singerTotal = musicMapper.getMusicListByAuthorTotal(authorId,authorName);
         resultEntity.setTotal(singerTotal);
         return resultEntity;
@@ -124,7 +166,7 @@ public class MusiceService implements IMusicService {
     public ResultEntity getMusicRecord(String userId, Date startDate, Date endDate, int pageNum, int pageSize){
         if (pageSize > 500) pageSize = 500;
         int start = (pageNum - 1) * pageSize;
-        ResultEntity resultEntity = ResultUtil.success(musicMapper.getMusicRecord(userId,startDate,endDate,start,pageSize));
+        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(musicMapper.getMusicRecord(userId,startDate,endDate,start,pageSize), userId));
         // 总数与列表用同一套过滤条件（时间范围作用在 last_play_time 上）
         Long mySingerCount = musicMapper.getMusicRecordCount(userId, startDate, endDate);
         resultEntity.setTotal(mySingerCount);
@@ -203,7 +245,7 @@ public class MusiceService implements IMusicService {
     public ResultEntity getMusicLike(String userId, int pageNum, int pageSize){
         if (pageSize > 500) pageSize = 500;
         int start = (pageNum - 1) * pageSize;
-        ResultEntity resultEntity = ResultUtil.success(musicMapper.getMusicLike(userId,start,pageSize));
+        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(musicMapper.getMusicLike(userId,start,pageSize), userId));
         Long mySingerCount = musicMapper.getMusicLikeCount(userId);
         resultEntity.setTotal(mySingerCount);
         return resultEntity;
@@ -238,7 +280,7 @@ public class MusiceService implements IMusicService {
     /** 普通搜索（智能模式的降级目标） */
     private ResultEntity normalSearch(String userId, String keyword, int pageNum, int pageSize, String msg) {
         int start = (pageNum - 1) * pageSize;
-        ResultEntity resultEntity = ResultUtil.success(musicMapper.searchMusic(userId, keyword, start, pageSize));
+        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(musicMapper.searchMusic(userId, keyword, start, pageSize), userId));
         resultEntity.setTotal(musicMapper.searchMusicCount(keyword));
         if (msg != null) {
             resultEntity.setMsg(msg);
@@ -357,7 +399,7 @@ public class MusiceService implements IMusicService {
         Long total = musicMapper.searchMusicByConditionCount(mybatisCondition, userId, likeKeyword);
         List<MusicEntity> musicList = musicMapper.searchMusicByCondition(mybatisCondition, userId, likeKeyword, start, pageSize);
 
-        ResultEntity resultEntity = ResultUtil.success(musicList);
+        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(musicList, userId));
         resultEntity.setTotal(total == null ? 0L : total);
         resultEntity.setMsg(msg);
         return resultEntity;
@@ -368,13 +410,13 @@ public class MusiceService implements IMusicService {
     }
 
     @Override
-    public ResultEntity queryMusic(String songName, String authorName, String albumName, String language, Date publishStart, String label, int pageNum, int pageSize) {
+    public ResultEntity queryMusic(String songName, String authorName, String albumName, String language, Date publishStart, String label, int pageNum, int pageSize, String userId) {
         if (pageSize > 500) pageSize = 500;
         int start = (pageNum - 1) * pageSize;
-        ResultEntity resultEntity = ResultUtil.success(musicMapper.queryMusic(songName, authorName, albumName, language, publishStart, label, start, pageSize));
+        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(musicMapper.queryMusic(songName, authorName, albumName, language, publishStart, label, start, pageSize), userId));
         Long total = musicMapper.queryMusicCount(songName, authorName, albumName, language, publishStart, label);
         resultEntity.setTotal(total);
-        return null;
+        return resultEntity;
     }
 
     /**
@@ -411,7 +453,7 @@ public class MusiceService implements IMusicService {
      */
     @Override
     public ResultEntity getMusicListByFavoriteId(String userId,Long favoriteId,int pageNum,int pageSize) {
-        ResultEntity resultEntity = ResultUtil.success(musicMapper.getMusicListByFavoriteId(userId,favoriteId,(pageNum - 1) * pageSize,pageSize));
+        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(musicMapper.getMusicListByFavoriteId(userId,favoriteId,(pageNum - 1) * pageSize,pageSize), userId));
         resultEntity.setTotal(musicMapper.getMusicCountByFavoriteId(favoriteId));
         return resultEntity;
     }
@@ -532,7 +574,7 @@ public class MusiceService implements IMusicService {
             list = musicMapper.getRecommendMusicByAuthorId(authorId, 0, userId, 0, 5);
         }
 
-        ResultEntity resultEntity = ResultUtil.success(list);
+        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(list, userId));
         resultEntity.setTotal((long) list.size());
         return resultEntity;
     }

@@ -108,5 +108,11 @@
         INSERT INTO circle(content, imgs, relation_id, `type`, user_id, permission, create_time, update_time)
         VALUES (#{content}, NULL, #{relationId}, 'MUSIC', #{userId}, #{permission}, NOW(), NOW())
     </insert>
-</mapper>
 
+    <!-- 当前用户是否有效会员（1=是 0=否） -->
+    <select id="isVipUser" resultType="int">
+        select count(1) from music_user_vip
+        where user_id = #{userId}
+          and (is_forever = 1 or expire_time &gt; now())
+    </select>
+</mapper>

@@ -20,10 +20,12 @@ public class MusicController {
     private IMusicService musicService;
 
     // 获取搜索框默认推荐音乐
-    @Cacheable(value = "music", key = "'keywordMusic'")
+    @Cacheable(value = "music", key = "'keywordMusic:' + #userId")
     @GetMapping("/music/getKeywordMusic")
-    public ResultEntity getKeywordMusic() {
-        return musicService.getKeywordMusic();
+    public ResultEntity getKeywordMusic(
+            @RequestHeader("X-User-Id") String userId
+    ) {
+        return musicService.getKeywordMusic(userId);
     }
 
     // 获取音乐分类
@@ -175,9 +177,10 @@ public class MusicController {
     }
 
     // 搜素音乐
-    @Cacheable(value = "music", key = "'queryMusic:' + #songName + ':' + #authorName + ':' + #albumName + ':' + #language + ':' + #publishStart + ':' + #label + ':' + #pageNum + ':' + #pageSize")
+    @Cacheable(value = "music", key = "'queryMusic:' + #userId + ':' + #songName + ':' + #authorName + ':' + #albumName + ':' + #language + ':' + #publishStart + ':' + #label + ':' + #pageNum + ':' + #pageSize")
     @GetMapping("/music/queryMusic")
     public ResultEntity queryMusic(
+            @RequestHeader("X-User-Id") String userId,
             @RequestParam(name = "songName", required = false) String songName,
             @RequestParam(name = "authorName", required = false) String authorName,
             @RequestParam(name = "albumName", required = false) String albumName,
@@ -187,7 +190,7 @@ public class MusicController {
             @RequestParam(name = "pageNum", required = true) int pageNum,
             @RequestParam(name = "pageSize", required = true) int pageSize
     ) {
-        return musicService.queryMusic(songName, authorName, albumName, language, publishStart, label, pageNum, pageSize);
+        return musicService.queryMusic(songName, authorName, albumName, language, publishStart, label, pageNum, pageSize, userId);
     }
 
     // 获取歌手分类
