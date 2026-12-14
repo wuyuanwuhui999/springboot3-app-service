@@ -125,6 +125,9 @@ public interface MusicMapper {
     /** 按 id 查歌曲详情（含当前用户点赞状态，返回完整播放地址字段，服务层再按会员身份掩码） */
     MusicEntity getMusicDetail(@Param("musicId") int musicId, @Param("userId") String userId);
 
+    /** 按套餐 id 取套餐名称（music_vip_package.name） */
+    String getVipPackageName(@Param("packageId") Integer packageId);
+
     /** 查用户的会员记录（music_user_vip，一人一条；没有记录返回 null） */
     MusicUserVipEntity getMusicUserVip(@Param("userId") String userId);
 }

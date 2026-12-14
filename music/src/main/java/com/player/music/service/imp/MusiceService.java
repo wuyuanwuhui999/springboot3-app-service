@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.List;
 
@@ -76,6 +77,58 @@ public class MusiceService implements IMusicService {
             }
         }
         return list;
+    }
+
+    /**
+     * 查询当前用户最近一次会员情况（套餐 / 到期时间 / 是否会员 / 是否已过期）。
+     * <p>
+     * 前端「是否会员、是否已过期、会员过期时间、过期多少天」都用这个接口；
+     * 过期多少天由前端按 expireTime 计算，服务端不返回天数。
+     * 没有会员记录时返回 isVip=false, isExpired=false，其余字段为 null。
+     */
+    @Override
+    public ResultEntity getUserVipInfo(String userId) {
+        MusicUserVipEntity vip = (userId == null || userId.trim().isEmpty())
+                ? null : musicMapper.getMusicUserVip(userId);
+
+        Map<String, Object> info = new LinkedHashMap<>();
+        if (vip == null) {
+            info.put("isVip", false);
+            info.put("isExpired", false);
+            info.put("isForever", 0);
+            info.put("vipLevel", null);
+            info.put("startTime", null);
+            info.put("expireTime", null);
+            info.put("packageId", null);
+            info.put("packageName", null);
+            info.put("lastOrderNo", null);
+            return ResultUtil.success(info);
+        }
+
+        boolean isForever = Integer.valueOf(1).equals(vip.getIsForever());
+        Date expireTime = vip.getExpireTime();
+        boolean isVip = isForever || (expireTime != null && expireTime.after(new Date()));
+        boolean isExpired = !isVip && expireTime != null;
+
+        String packageName = null;
+        if (vip.getLastPackageId() != null) {
+            try {
+                packageName = musicMapper.getVipPackageName(vip.getLastPackageId());
+            } catch (Exception e) {
+                log.warn("查询套餐名称失败: {}", e.getMessage());
+            }
+        }
+
+        info.put("isVip", isVip);
+        info.put("isExpired", isExpired);
+        info.put("isForever", isForever ? 1 : 0);
+        info.put("vipLevel", vip.getVipLevel());
+        info.put("startTime", vip.getStartTime());
+        info.put("expireTime", expireTime);
+        info.put("packageId", vip.getLastPackageId());
+        info.put("packageName", packageName);
+        info.put("lastOrderNo", vip.getLastOrderNo());
+        return ResultUtil.success(info);
     }
 
     /**

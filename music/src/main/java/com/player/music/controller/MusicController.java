@@ -291,4 +291,12 @@ public class MusicController {
     ) {
         return musicService.getMusicDetail(musicId, userId);
     }
+
+    // 查询当前用户最近一次会员情况（套餐 / 到期时间 / 是否会员 / 是否已过期；过期天数由前端计算）
+    @GetMapping("/music/getUserVipInfo")
+    public ResultEntity getUserVipInfo(
+            @RequestHeader("X-User-Id") String userId
+    ) {
+        return musicService.getUserVipInfo(userId);
+    }
 }

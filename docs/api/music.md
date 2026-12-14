@@ -39,6 +39,7 @@
 | POST | /service/music/insertMusicFavorite/{musicId} | 添加到收藏夹 | 需 |
 | GET | /service/music/getRecommendMusic | 猜你喜欢（前5条） | 需 |
 | GET | /service/music/getMusicDetail | 歌曲详情（按歌曲 id 取播放地址，按会员身份下发完整地址/试听地址） | 需 |
+| GET | /service/music/getUserVipInfo | 查询当前用户最近一次会员情况（套餐/到期时间/是否会员/是否过期） | 需 |
 
 ## 接口详情
 
@@ -489,6 +490,59 @@
   "total": null,
   "token": null
 }
+```
+
+
+### 26. 查询用户会员情况
+
+`GET /service/music/getUserVipInfo`
+
+返回当前登录用户**最近一次**会员情况；前端「是否会员、是否已过期、会员过期时间、过期多少天」都用这个接口
+（**过期多少天由前端按 `expireTime` 与当前时间计算**，服务端不返回天数）。
+
+**返回字段**
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| isVip | bool | 是否为有效会员（`isForever=1` 或 `expireTime > 当前时间`） |
+| isExpired | bool | 是否已过期（有会员记录但 `expireTime` 已过） |
+| isForever | int | 是否永久会员：1=是 0=否 |
+| vipLevel | int | 会员等级（目前都是 1） |
+| startTime | string? | 本段会员起始时间 |
+| expireTime | string? | 会员到期时间（永久会员为 `9999-12-31 23:59:59`） |
+| packageId | int? | 最近一次购买的套餐 ID（`music_vip_package.id`） |
+| packageName | string? | 最近一次购买的套餐名称（月度套餐 / 季度套餐 / 年度套餐…） |
+| lastOrderNo | string? | 最近一次订单号（`music_vip_order.order_no`） |
+
+没有会员记录时：`isVip=false`、`isExpired=false`，其余字段为 `null`。
+
+**示例（有效会员）**
+
+```json
+{
+  "data": {
+    "isVip": true,
+    "isExpired": false,
+    "isForever": 0,
+    "vipLevel": 1,
+    "startTime": "2026-12-14 22:19:58",
+    "expireTime": "2027-01-13 22:19:58",
+    "packageId": 1,
+    "packageName": "月度套餐",
+    "lastOrderNo": "VIP202612142219580001"
+  },
+  "status": "SUCCESS",
+  "msg": null,
+  "total": null,
+  "token": null
+}
+```
+
+**示例（已过期 / 从未开通）**
+
+```json
+{"data": {"isVip": false, "isExpired": true,  "isForever": 0, "expireTime": "2026-11-01 12:00:00", "packageId": 1, "packageName": "月度套餐", "lastOrderNo": "VIP..."}, "status": "SUCCESS"}
+{"data": {"isVip": false, "isExpired": false, "isForever": 0, "expireTime": null, "packageId": null, "packageName": null, "lastOrderNo": null}, "status": "SUCCESS"}
 ```
 
 ## 请求体实体字段

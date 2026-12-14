@@ -613,4 +613,9 @@
         </if>
     </select>
 
+    <!-- 套餐名称（用户会员信息里展示最近一次购买的套餐） -->
+    <select id="getVipPackageName" resultType="string">
+        select name from music_vip_package where id = #{packageId} limit 1
+    </select>
+
 </mapper>
