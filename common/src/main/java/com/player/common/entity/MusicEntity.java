@@ -3,6 +3,7 @@ package com.player.common.entity;
 //import com.baomidou.mybatisplus.annotation.IdType;
 //import com.baomidou.mybatisplus.annotation.TableId;
 //import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.ToString;
@@ -70,10 +71,12 @@ public class MusicEntity {
     @Schema(description = "歌曲图片")
     private String cover;
 
-    @Schema(description = "网络播放地址")
+    @Schema(description = "网络播放地址（分类列表 / 搜索接口不返回）")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private String playUrl;
 
-    @Schema(description = "本地播放地址（完整地址；非会员访问会员歌曲时为试听地址）")
+    @Schema(description = "本地播放地址（完整地址；非会员访问会员歌曲时为试听地址；分类列表 / 搜索接口不返回）")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private String localPlayUrl;
 
     @Schema(description = "歌曲来源")

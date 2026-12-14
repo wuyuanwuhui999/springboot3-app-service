@@ -112,7 +112,7 @@ public interface MusicMapper {
 
     Long isMusicFavorite(String userId,Long musicId);
 
-    List<MusicEntity> queryMusic(String songName, String authorName, String albumName, String language, Date publishStart, String label, int pageNum, int pageSize);
+    List<MusicEntity> queryMusic(String songName, String authorName, String albumName, String language, Date publishStart, String label, int start, int pageSize);
 
     Long queryMusicCount(String songName, String authorName, String albumName, String language, Date publishStart, String label);
 
@@ -121,6 +121,9 @@ public interface MusicMapper {
     List<MusicEntity> getRecommendMusicByLabels(@Param("musicId") int musicId, @Param("labels") List<String> labels, @Param("userId") String userId, @Param("start") int start, @Param("pageSize") int pageSize);
 
     List<MusicEntity> getRecommendMusicByAuthorId(@Param("authorId") String authorId, @Param("excludeMusicId") int excludeMusicId, @Param("userId") String userId, @Param("start") int start, @Param("pageSize") int pageSize);
+
+    /** 按 id 查歌曲详情（含当前用户点赞状态，返回完整播放地址字段，服务层再按会员身份掩码） */
+    MusicEntity getMusicDetail(@Param("musicId") int musicId, @Param("userId") String userId);
 
     /** 查用户的会员记录（music_user_vip，一人一条；没有记录返回 null） */
     MusicUserVipEntity getMusicUserVip(@Param("userId") String userId);

@@ -38,6 +38,7 @@
 | GET | /service/music/isMusicFavorite/{musicId} | 是否已收藏 | 需 |
 | POST | /service/music/insertMusicFavorite/{musicId} | 添加到收藏夹 | 需 |
 | GET | /service/music/getRecommendMusic | 猜你喜欢（前5条） | 需 |
+| GET | /service/music/getMusicDetail | 歌曲详情（按歌曲 id 取播放地址，按会员身份下发完整地址/试听地址） | 需 |
 
 ## 接口详情
 
@@ -439,6 +440,7 @@
 | 非会员 | need_vip=1（会员） | **local_preview_url（试听地址）**；试听地址为空时为 null | true | 1 |
 
 - 会员判断来源：`music_user_vip` 表，`is_forever=1` 或 `expire_time > now()` 即为有效会员；无记录/已过期均按非会员处理。
+- 分类列表（`getMusicListByCategoryId`）与搜索（`searchMusic`）**不返回** `localPlayUrl` / `playUrl`，播放地址统一走 `getMusicDetail`
 - 覆盖接口：所有返回音乐对象的接口（搜索、按分类、按歌手、播放记录、点赞、收藏夹音乐、猜你喜欢、多条件查询、智能搜索）以及 agent 的 `<music>` 标签（`playUrl` 同样按会员状态替换为试听地址，并带 `needVip` / `duration` / `isPreview`）。
 - 音量为列表里没有 `need_vip=1` 的歌曲时不会查会员表（零额外查询）。
 - 返回里新增字段：`needVip`、`duration`、`localPreviewUrl`、`isPreview`。
@@ -446,6 +448,48 @@
 
 **会员相关表**（已建）：`music_vip_package`（套餐）、`music_user_vip`（用户会员/到期时间）、`music_vip_order`（订单）。
 `music_vip_song` 表与 `music.permission` 字段已删除（改用 `music` 表上的 `need_vip` / `local_preview_url`）。
+
+
+### 25. 歌曲详情（播放页用）
+
+`GET /service/music/getMusicDetail?musicId=2`
+
+> 分类列表（`getMusicListByCategoryId`）与搜索（`searchMusic` 普通/智能）**不再返回** `localPlayUrl` 与 `playUrl`，
+> 播放地址统一由本接口下发。所有返回音乐对象的接口都带 `duration`（秒）。
+
+**返回规则（按会员身份）**
+
+| 歌曲 | 用户 | localPlayUrl | isPreview |
+|------|------|--------------|-----------|
+| need_vip=0（免费） | 任意 | 完整地址 | 不返回 |
+| need_vip=1（会员） | 有效会员（`music_user_vip`：`is_forever=1` 或 `expire_time > now()`） | 完整地址 | 不返回 |
+| need_vip=1（会员） | 非会员 / 未登录 | `localPreviewUrl`（试听地址）；试听地址为空时为 null | true |
+
+歌曲不存在时返回 `status=FAIL, msg="歌曲不存在"`。
+
+**返回示例**
+
+```json
+{
+  "data": {
+    "id": 2,
+    "songName": "潮湿的心",
+    "authorName": "Billy",
+    "cover": "/static/music/images/xxx.jpg",
+    "playUrl": "https://webfs.tx.kugou.com/...mp3",
+    "localPlayUrl": "/static/music/kugou/2e41e3fa4fbb4c9831f08a01d1e0e86f.mp3",
+    "localPreviewUrl": "/static/music/preview/2e41e3fa4fbb4c9831f08a01d1e0e86f.mp3",
+    "needVip": 1,
+    "duration": 262,
+    "isPreview": null,
+    "isLike": 0
+  },
+  "status": "SUCCESS",
+  "msg": null,
+  "total": null,
+  "token": null
+}
+```
 
 ## 请求体实体字段
 

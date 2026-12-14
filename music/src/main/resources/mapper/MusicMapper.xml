@@ -580,4 +580,37 @@
         limit 1
     </select>
 
+    <!-- 歌曲详情（播放页用）：返回完整字段，服务层按会员身份决定 localPlayUrl 是否替换成试听地址 -->
+    <select id="getMusicDetail" resultType="MusicEntity">
+        SELECT t1.*, (CASE WHEN t2.music_id IS NOT NULL THEN 1 ELSE 0 END) AS is_like
+        FROM music t1
+        LEFT JOIN music_like t2 ON t1.id = t2.music_id AND t2.user_id = #{userId}
+        WHERE t1.id = #{musicId}
+    </select>
+
+    <!-- 多条件查询音乐总数（与 queryMusic 的 WHERE 条件保持一致；原先缺少这条 SQL，Spring 的 queryMusic 一直 500） -->
+    <select id="queryMusicCount" resultType="long">
+        SELECT COUNT(1)
+        FROM music
+        WHERE 1=1
+        <if test="songName != null and songName != ''">
+            AND song_name LIKE CONCAT('%', #{songName}, '%')
+        </if>
+        <if test="authorName != null and authorName != ''">
+            AND author_name LIKE CONCAT('%', #{authorName}, '%')
+        </if>
+        <if test="albumName != null and albumName != ''">
+            AND album_name LIKE CONCAT('%', #{albumName}, '%')
+        </if>
+        <if test="language != null and language != ''">
+            AND language = #{language}
+        </if>
+        <if test="publishStart != null">
+            AND publish_date &gt;= #{publishStart}
+        </if>
+        <if test="label != null and label != ''">
+            AND label LIKE CONCAT('%', #{label}, '%')
+        </if>
+    </select>
+
 </mapper>

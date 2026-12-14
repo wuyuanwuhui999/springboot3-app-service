@@ -282,4 +282,13 @@ public class MusicController {
     ) {
         return musicService.getRecommendMusic(musicId, authorId, userId);
     }
+
+    // 歌曲详情（播放页用）：返回播放地址，非会员访问会员歌曲时 localPlayUrl 为试听地址（isPreview=true）
+    @GetMapping("/music/getMusicDetail")
+    public ResultEntity getMusicDetail(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestParam(name = "musicId", required = true) int musicId
+    ) {
+        return musicService.getMusicDetail(musicId, userId);
+    }
 }

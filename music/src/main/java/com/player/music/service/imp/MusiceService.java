@@ -62,6 +62,39 @@ public class MusiceService implements IMusicService {
     }
 
     /**
+     * 分类列表 / 搜索列表不返回播放地址（localPlayUrl、playUrl 置空 -> @JsonInclude(NON_NULL) 序列化时省略）。
+     * 播放地址统一由 getMusicDetail（按歌曲 id + 会员身份）下发。
+     */
+    private List<MusicEntity> stripPlayUrls(List<MusicEntity> list) {
+        if (list == null || list.isEmpty()) {
+            return list;
+        }
+        for (MusicEntity m : list) {
+            if (m != null) {
+                m.setPlayUrl(null);
+                m.setLocalPlayUrl(null);
+            }
+        }
+        return list;
+    }
+
+    /**
+     * 按歌曲 id 查询歌曲详情（播放页用）：
+     * 需要会员的歌 -> 会员返回 localPlayUrl 完整地址；非会员用 localPreviewUrl 作为 localPlayUrl 返回（isPreview=true）。
+     */
+    @Override
+    public ResultEntity getMusicDetail(int musicId, String userId) {
+        MusicEntity music = musicMapper.getMusicDetail(musicId, userId);
+        if (music == null) {
+            return ResultUtil.fail(null, "歌曲不存在");
+        }
+        if (Integer.valueOf(1).equals(music.getNeedVip()) && !isVip(userId)) {
+            VipMaskUtils.maskOne(music);
+        }
+        return ResultUtil.success(music);
+    }
+
+    /**
      * 非会员：会员专享歌曲（need_vip=1）的 localPlayUrl 换成 localPreviewUrl（试听地址），
      * isPreview=true；完整地址绝不下发。列表里没有会员专享歌曲时直接返回，不查会员表。
      */
@@ -115,7 +148,7 @@ public class MusiceService implements IMusicService {
     public ResultEntity getMusicListByCategoryId(int categoryId, int pageNum, int pageSize, boolean isRedis, String userId) {
         if (pageSize > 500) pageSize = 500;
         int start = (pageNum - 1) * pageSize;
-        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(musicMapper.getMusicListByCategoryId(categoryId, start, pageSize, userId), userId));
+        ResultEntity resultEntity = ResultUtil.success(stripPlayUrls(maskVipSongs(musicMapper.getMusicListByCategoryId(categoryId, start, pageSize, userId), userId)));
         Long musicTotalByCategoryId = musicMapper.getMusicTotalByCategoryId(categoryId);
         resultEntity.setTotal(musicTotalByCategoryId);
         return resultEntity;
@@ -280,7 +313,7 @@ public class MusiceService implements IMusicService {
     /** 普通搜索（智能模式的降级目标） */
     private ResultEntity normalSearch(String userId, String keyword, int pageNum, int pageSize, String msg) {
         int start = (pageNum - 1) * pageSize;
-        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(musicMapper.searchMusic(userId, keyword, start, pageSize), userId));
+        ResultEntity resultEntity = ResultUtil.success(stripPlayUrls(maskVipSongs(musicMapper.searchMusic(userId, keyword, start, pageSize), userId)));
         resultEntity.setTotal(musicMapper.searchMusicCount(keyword));
         if (msg != null) {
             resultEntity.setMsg(msg);
@@ -399,7 +432,7 @@ public class MusiceService implements IMusicService {
         Long total = musicMapper.searchMusicByConditionCount(mybatisCondition, userId, likeKeyword);
         List<MusicEntity> musicList = musicMapper.searchMusicByCondition(mybatisCondition, userId, likeKeyword, start, pageSize);
 
-        ResultEntity resultEntity = ResultUtil.success(maskVipSongs(musicList, userId));
+        ResultEntity resultEntity = ResultUtil.success(stripPlayUrls(maskVipSongs(musicList, userId)));
         resultEntity.setTotal(total == null ? 0L : total);
         resultEntity.setMsg(msg);
         return resultEntity;
