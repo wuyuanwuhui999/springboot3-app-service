@@ -299,4 +299,10 @@ public class MusicController {
     ) {
         return musicService.getUserVipInfo(userId);
     }
+
+    // 查询会员套餐列表（月度/季度/年度套餐；只返回上架的，按 sort 升序）
+    @GetMapping("/music/getVipPackageList")
+    public ResultEntity getVipPackageList() {
+        return musicService.getVipPackageList();
+    }
 }

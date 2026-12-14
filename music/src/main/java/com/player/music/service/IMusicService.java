@@ -16,6 +16,8 @@ public interface IMusicService {
 
     ResultEntity getUserVipInfo(String userId);
 
+    ResultEntity getVipPackageList();
+
     ResultEntity getMusicCategory();
 
     ResultEntity getMusicListByCategoryId(int categoryId, int pageNum, int pageSize, boolean isRedis, String token);

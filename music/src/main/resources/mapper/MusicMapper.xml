@@ -618,4 +618,13 @@
         select name from music_vip_package where id = #{packageId} limit 1
     </select>
 
+    <!-- 会员套餐列表：只取上架（status=1）的，按 sort 升序、id 升序 -->
+    <select id="getVipPackageList" resultType="MusicVipPackageEntity">
+        select id, name, package_type, price, original_price, duration_days, description,
+               benefit, is_recommend, sort, status, create_time, update_time
+        from music_vip_package
+        where status = 1
+        order by sort asc, id asc
+    </select>
+
 </mapper>

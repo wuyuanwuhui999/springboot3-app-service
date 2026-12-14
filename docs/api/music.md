@@ -40,6 +40,7 @@
 | GET | /service/music/getRecommendMusic | 猜你喜欢（前5条） | 需 |
 | GET | /service/music/getMusicDetail | 歌曲详情（按歌曲 id 取播放地址，按会员身份下发完整地址/试听地址） | 需 |
 | GET | /service/music/getUserVipInfo | 查询当前用户最近一次会员情况（套餐/到期时间/是否会员/是否过期） | 需 |
+| GET | /service/music/getVipPackageList | 查询会员套餐列表（月度/季度/年度套餐） | 否 |
 
 ## 接口详情
 
@@ -543,6 +544,70 @@
 ```json
 {"data": {"isVip": false, "isExpired": true,  "isForever": 0, "expireTime": "2026-11-01 12:00:00", "packageId": 1, "packageName": "月度套餐", "lastOrderNo": "VIP..."}, "status": "SUCCESS"}
 {"data": {"isVip": false, "isExpired": false, "isForever": 0, "expireTime": null, "packageId": null, "packageName": null, "lastOrderNo": null}, "status": "SUCCESS"}
+```
+
+
+### 27. 查询会员套餐列表
+
+`GET /service/music/getVipPackageList`
+
+只返回**上架**（`status=1`）的套餐，按 `sort` 升序、`id` 升序。不依赖用户身份（无需 `X-User-Id`）。
+
+**返回字段**
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | int | 套餐 ID |
+| name | string | 套餐名称（月度套餐 / 季度套餐 / 年度套餐…） |
+| packageType | string | `duration`=时长套餐，`forever`=永久 |
+| price | number | 现价（元） |
+| originalPrice | number? | 原价（划线价） |
+| durationDays | int | 有效天数（永久套餐为 0） |
+| description | string? | 套餐说明（一句话卖点） |
+| benefit | string[]? | 权益说明（库里存 JSON 数组字符串，接口已解析成数组） |
+| isRecommend | int | 是否推荐：1=推荐（前端高亮） 0=否 |
+| sort | int | 排序，越小越靠前 |
+| status | int | 1=上架 0=下架 |
+
+`total` 为套餐条数。
+
+**示例**
+
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "name": "月度套餐",
+      "packageType": "duration",
+      "price": 15.0,
+      "originalPrice": 18.0,
+      "durationDays": 30,
+      "description": "30天畅听会员专享歌曲",
+      "benefit": ["会员专享歌曲", "试听无限次"],
+      "isRecommend": 0,
+      "sort": 1,
+      "status": 1
+    },
+    {
+      "id": 2,
+      "name": "季度套餐",
+      "packageType": "duration",
+      "price": 40.0,
+      "originalPrice": 54.0,
+      "durationDays": 90,
+      "description": "90天畅听会员专享歌曲，更划算",
+      "benefit": ["会员专享歌曲", "试听无限次", "季度特惠"],
+      "isRecommend": 1,
+      "sort": 2,
+      "status": 1
+    }
+  ],
+  "status": "SUCCESS",
+  "msg": null,
+  "total": 3,
+  "token": null
+}
 ```
 
 ## 请求体实体字段

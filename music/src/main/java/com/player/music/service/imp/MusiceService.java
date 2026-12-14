@@ -16,6 +16,7 @@ import com.player.music.utils.MusicSmartSqlBuilder;
 import com.player.music.utils.SqlConditionValidator;
 import com.player.music.utils.VipMaskUtils;
 import com.player.music.entity.MusicUserVipEntity;
+import com.player.music.entity.MusicVipPackageEntity;
 import com.player.common.entity.ChatModelEntity;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,6 +78,44 @@ public class MusiceService implements IMusicService {
             }
         }
         return list;
+    }
+
+    /**
+     * 查询会员套餐列表（music_vip_package，只返回上架 status=1 的，按 sort 升序、id 升序）。
+     * benefit 在库里是 JSON 数组字符串，这里解析成数组返回，方便前端直接渲染。
+     */
+    @Override
+    public ResultEntity getVipPackageList() {
+        List<MusicVipPackageEntity> packages = musicMapper.getVipPackageList();
+        List<Map<String, Object>> data = new ArrayList<>();
+        for (MusicVipPackageEntity p : packages) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", p.getId());
+            item.put("name", p.getName());
+            item.put("packageType", p.getPackageType());
+            item.put("price", p.getPrice());
+            item.put("originalPrice", p.getOriginalPrice());
+            item.put("durationDays", p.getDurationDays());
+            item.put("description", p.getDescription());
+            Object benefit = p.getBenefit();
+            if (benefit != null && !String.valueOf(benefit).trim().isEmpty()) {
+                try {
+                    benefit = JSON.parseArray(String.valueOf(benefit));
+                } catch (Exception e) {
+                    log.warn("套餐 benefit 不是合法 JSON 数组，原样返回: {}", e.getMessage());
+                }
+            } else {
+                benefit = null;
+            }
+            item.put("benefit", benefit);
+            item.put("isRecommend", p.getIsRecommend());
+            item.put("sort", p.getSort());
+            item.put("status", p.getStatus());
+            data.add(item);
+        }
+        ResultEntity resultEntity = ResultUtil.success(data);
+        resultEntity.setTotal((long) data.size());
+        return resultEntity;
     }
 
     /**
