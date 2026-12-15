@@ -204,7 +204,7 @@ public class MusicController {
     @Cacheable(value = "music", key = "'favoriteDirectory:' + #userId + ':' + #musicId")
     @GetMapping("/music/getFavoriteDirectory")
     public ResultEntity getFavoriteDirectory(
-            @RequestParam(name = "musicId", required = true) Long musicId,
+            @RequestParam(name = "musicId", required = false) Long musicId,
             @RequestHeader("X-User-Id") String userId
     ) {
         return musicService.getFavoriteDirectory(userId, musicId);

@@ -252,6 +252,7 @@
         SELECT * FROM music_author_category where disabled = 0 ORDER BY `rank` DESC
     </select>
 
+    <!-- musicId 可为空：为空时 t3.music_id = NULL 不匹配，checked 全为 0 -->
     <select id="getFavoriteDirectory" resultType="MusicFavoriteDirectoryEntity">
         SELECT
         t8.*,
