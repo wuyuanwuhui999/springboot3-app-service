@@ -10,8 +10,8 @@ import java.util.List;
  * 规则：
  * - 会员 -> 原样返回，localPlayUrl 是完整地址
  * - 非会员 + needVip=0（免费歌）-> 原样返回
- * - 非会员 + needVip=1（会员歌）-> localPlayUrl 换成 localPreviewUrl（试听地址），isPreview=true；
- *   试听地址为空时把 localPlayUrl 置 null，**完整地址绝不下发**
+ * - 非会员 + needVip=1（会员歌）-> localPlayUrl 置 null，isPreview=true；
+ *   试听地址由 localPreviewUrl 字段给出（前端发现 localPlayUrl 为空就播试听并提示购买会员），**完整地址绝不下发**
  */
 public final class VipMaskUtils {
 
@@ -46,8 +46,7 @@ public final class VipMaskUtils {
         if (m == null || !Integer.valueOf(1).equals(m.getNeedVip())) {
             return;
         }
-        String preview = m.getLocalPreviewUrl();
-        m.setLocalPlayUrl(preview == null || preview.isEmpty() ? null : preview);
+        m.setLocalPlayUrl(null);
         m.setIsPreview(Boolean.TRUE);
     }
 }

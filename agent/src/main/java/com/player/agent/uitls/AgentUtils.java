@@ -240,14 +240,14 @@ public class AgentUtils {
             boolean needVip = "1".equals(String.valueOf(needVipRaw));
             item.put("needVip", needVip ? 1 : 0);
 
-            // 非会员：会员专享歌曲不下发完整播放地址，playUrl 换成试听地址
-            Object playUrl = pick(row, "playUrl", "play_url");
+            // B 方案：非会员遇到会员专享歌曲 -> localPlayUrl 为 null（用 localPreviewUrl 试听并弹购买提示）
+            Object localPlayUrl = pick(row, "localPlayUrl", "local_play_url");
             if (!isVip && needVip) {
-                Object preview = pick(row, "localPreviewUrl", "local_preview_url");
-                playUrl = (preview == null || String.valueOf(preview).isEmpty()) ? null : preview;
+                localPlayUrl = null;
                 item.put("isPreview", true);
             }
-            item.put("playUrl", playUrl);
+            item.put("localPlayUrl", localPlayUrl);
+            item.put("localPreviewUrl", pick(row, "localPreviewUrl", "local_preview_url"));
             items.add(item);
         }
 

@@ -16,11 +16,11 @@ public class AgentSqlProvider {
                 + "publish_date AS publishDate, wide_audio_id AS wideAudioId, is_publish AS isPublish, "
                 + "big_pack_id AS bigPackId, final_id AS finalId, audio_id AS audioId, "
                 + "similar_audio_id AS similarAudioId, is_hot AS isHot, album_audio_id AS albumAudioId, "
-                + "audio_group_id AS audioGroupId, cover, play_url AS playUrl, "
-                + "local_play_url AS localPlayUrl, source_name AS sourceName, source_url AS sourceUrl, "
+                + "audio_group_id AS audioGroupId, cover, "
+                + "local_play_url AS localPlayUrl, local_preview_url AS localPreviewUrl, "
+                + "source_name AS sourceName, source_url AS sourceUrl, "
                 + "create_time AS createTime, update_time AS updateTime, label, lyrics, "
-                + "duration, need_vip AS needVip, local_play_url AS localPlayUrl, "
-                + "local_preview_url AS localPreviewUrl "
+                + "duration, need_vip AS needVip "
                 + "FROM music WHERE 1=1 ");
 
         if (conditions.containsKey("songName")) {

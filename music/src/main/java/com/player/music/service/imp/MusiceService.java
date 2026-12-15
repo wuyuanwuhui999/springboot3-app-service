@@ -73,7 +73,6 @@ public class MusiceService implements IMusicService {
         }
         for (MusicEntity m : list) {
             if (m != null) {
-                m.setPlayUrl(null);
                 m.setLocalPlayUrl(null);
             }
         }

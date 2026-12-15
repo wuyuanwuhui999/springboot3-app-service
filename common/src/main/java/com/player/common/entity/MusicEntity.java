@@ -71,10 +71,6 @@ public class MusicEntity {
     @Schema(description = "歌曲图片")
     private String cover;
 
-    @Schema(description = "网络播放地址（分类列表 / 搜索接口不返回）")
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    private String playUrl;
-
     @Schema(description = "本地播放地址（完整地址；非会员访问会员歌曲时为试听地址；分类列表 / 搜索接口不返回）")
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private String localPlayUrl;

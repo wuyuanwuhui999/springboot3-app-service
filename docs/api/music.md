@@ -51,7 +51,7 @@
 - 出参示例：
 ```json
 {
-  "data": {"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","playUrl":"https://example.com/play.mp3","label":"流行,伤感","isHot":1,"isLike":0},
+  "data": {"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","label":"流行,伤感","isHot":1,"isLike":0},
   "status": "SUCCESS",
   "msg": null,
   "total": null,
@@ -84,7 +84,7 @@
 - 出参示例：
 ```json
 {
-  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","playUrl":"https://example.com/play.mp3","label":"流行,伤感","isHot":1,"isLike":0}],
+  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","label":"流行,伤感","isHot":1,"isLike":0}],
   "status": "SUCCESS",
   "msg": null,
   "total": 100,
@@ -114,7 +114,7 @@
 - 出参示例：
 ```json
 {
-  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","playUrl":"https://example.com/play.mp3","label":"流行,伤感","isHot":1,"isLike":0}],
+  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","label":"流行,伤感","isHot":1,"isLike":0}],
   "status": "SUCCESS",
   "msg": null,
   "total": null,
@@ -235,7 +235,7 @@
 - 出参示例：
 ```json
 {
-  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","playUrl":"https://example.com/play.mp3","label":"流行,伤感","isHot":1,"isLike":0}],
+  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","label":"流行,伤感","isHot":1,"isLike":0}],
   "status": "SUCCESS",
   "msg": null,
   "total": null,
@@ -251,7 +251,7 @@
 - 出参示例：
 ```json
 {
-  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","playUrl":"https://example.com/play.mp3","label":"流行,伤感","isHot":1,"isLike":0}],
+  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","label":"流行,伤感","isHot":1,"isLike":0}],
   "status": "SUCCESS",
   "msg": null,
   "total": null,
@@ -278,7 +278,7 @@
 - 出参示例：
 ```json
 {
-  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","playUrl":"https://example.com/play.mp3","label":"流行,伤感","isHot":1,"isLike":0}],
+  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","label":"流行,伤感","isHot":1,"isLike":0}],
   "status": "SUCCESS",
   "msg": null,
   "total": 100,
@@ -353,7 +353,7 @@
 - 出参示例：
 ```json
 {
-  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","playUrl":"https://example.com/play.mp3","label":"流行,伤感","isHot":1,"isLike":0}],
+  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","label":"流行,伤感","isHot":1,"isLike":0}],
   "status": "SUCCESS",
   "msg": null,
   "total": null,
@@ -414,7 +414,7 @@
 - 出参示例：
 ```json
 {
-  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","playUrl":"https://example.com/play.mp3","label":"流行,伤感","isHot":1,"isLike":0}],
+  "data": [{"id":1,"songName":"晴天","authorId":"6051570","authorName":"周杰伦","albumName":"叶惠美","cover":"https://example.com/cover.jpg","label":"流行,伤感","isHot":1,"isLike":0}],
   "status": "SUCCESS",
   "msg": null,
   "total": 5,
@@ -433,19 +433,22 @@
 | local_preview_url | varchar(255) | 本地试听地址（非会员播放这个） |
 | duration | int | 歌曲总时长（秒），前端直接读，不用解析音频 |
 
-**接口返回规则（服务端统一处理，完整地址绝不下发给非会员）**：
+**接口返回规则（B 方案：`localPlayUrl` 只在"当前用户有权播完整版"时才有值）**：
 
-| 用户 | 歌曲 | localPlayUrl | isPreview | needVip |
-|------|------|--------------|-----------|---------|
-| 会员 | 任意 | 完整地址 | false/null | 0 或 1 |
-| 非会员 | need_vip=0（免费） | 完整地址 | false/null | 0 |
-| 非会员 | need_vip=1（会员） | **local_preview_url（试听地址）**；试听地址为空时为 null | true | 1 |
+| 用户 | 歌曲 | localPlayUrl | localPreviewUrl | isPreview | needVip |
+|------|------|--------------|-----------------|-----------|---------|
+| 会员 | 任意 | 完整地址 | 试听地址（原样返回，可空） | 不返回 | 0 或 1 |
+| 非会员 | need_vip=0（免费） | 完整地址 | 同上 | 不返回 | 0 |
+| 非会员 | need_vip=1（会员） | **null** | 试听地址 | true | 1 |
 
+前端判断：`localPlayUrl` 为空 → 播 `localPreviewUrl`（试听），并弹「开通会员」提示。
+
+- **`playUrl`（第三方远程播放地址，可能失效）任何接口都不返回**，播放地址只用本地服务器地址（`localPlayUrl` / `localPreviewUrl`）。
 - 会员判断来源：`music_user_vip` 表，`is_forever=1` 或 `expire_time > now()` 即为有效会员；无记录/已过期均按非会员处理。
-- 分类列表（`getMusicListByCategoryId`）与搜索（`searchMusic`）**不返回** `localPlayUrl` / `playUrl`，播放地址统一走 `getMusicDetail`
-- 覆盖接口：所有返回音乐对象的接口（搜索、按分类、按歌手、播放记录、点赞、收藏夹音乐、猜你喜欢、多条件查询、智能搜索）以及 agent 的 `<music>` 标签（`playUrl` 同样按会员状态替换为试听地址，并带 `needVip` / `duration` / `isPreview`）。
-- 音量为列表里没有 `need_vip=1` 的歌曲时不会查会员表（零额外查询）。
-- 返回里新增字段：`needVip`、`duration`、`localPreviewUrl`、`isPreview`。
+- 分类列表（`getMusicListByCategoryId`）与搜索（`searchMusic`）**不返回** `localPlayUrl` / `localPreviewUrl`，播放地址统一走 `getMusicDetail`
+- 覆盖接口：所有返回音乐对象的接口（搜索、按分类、按歌手、播放记录、点赞、收藏夹音乐、猜你喜欢、多条件查询、智能搜索）以及 agent 的 `<music>` 标签（`localPlayUrl` / `localPreviewUrl` 同样按会员状态下发，并带 `needVip` / `duration` / `isPreview`）。
+- 列表里没有 `need_vip=1` 的歌曲时不会查会员表（零额外查询）。
+- 返回里字段：`needVip`、`duration`、`localPreviewUrl`、`isPreview`。
 - `duration` 由 `test/update_music_duration.py` 批量从本地音频文件（ffprobe）回填（FastAPI 项目 `test/` 目录，手动执行）。
 
 **会员相关表**（已建）：`music_vip_package`（套餐）、`music_user_vip`（用户会员/到期时间）、`music_vip_order`（订单）。
@@ -456,16 +459,19 @@
 
 `GET /service/music/getMusicDetail?musicId=2`
 
-> 分类列表（`getMusicListByCategoryId`）与搜索（`searchMusic` 普通/智能）**不再返回** `localPlayUrl` 与 `playUrl`，
-> 播放地址统一由本接口下发。所有返回音乐对象的接口都带 `duration`（秒）。
+> 分类列表（`getMusicListByCategoryId`）与搜索（`searchMusic` 普通/智能）**不返回**播放地址，播放地址统一由本接口下发；
+> 接口**不返回 `playUrl`**（第三方远程地址，可能失效）。所有返回音乐对象的接口都带 `duration`（秒）。
 
 **返回规则（按会员身份）**
 
-| 歌曲 | 用户 | localPlayUrl | isPreview |
-|------|------|--------------|-----------|
-| need_vip=0（免费） | 任意 | 完整地址 | 不返回 |
-| need_vip=1（会员） | 有效会员（`music_user_vip`：`is_forever=1` 或 `expire_time > now()`） | 完整地址 | 不返回 |
-| need_vip=1（会员） | 非会员 / 未登录 | `localPreviewUrl`（试听地址）；试听地址为空时为 null | true |
+| 歌曲 | 用户 | localPlayUrl | localPreviewUrl | isPreview |
+|------|------|--------------|-----------------|-----------|
+| need_vip=0（免费） | 任意 | 完整地址 | 试听地址（可空） | 不返回 |
+| need_vip=1（会员） | 有效会员（`music_user_vip`：`is_forever=1` 或 `expire_time > now()`） | 完整地址 | 试听地址（可空） | 不返回 |
+| need_vip=1（会员） | 非会员 / 未登录 | **null** | 试听地址（可能为 null） | true |
+
+前端逻辑：`localPlayUrl` 为空 → 用 `localPreviewUrl` 播放试听，并弹购买会员提示（`needVip=1 && !localPlayUrl`）。
+若两个都为 null（会员歌且还没生成试听文件）→ 提示需要会员并禁用播放。
 
 歌曲不存在时返回 `status=FAIL, msg="歌曲不存在"`。
 
@@ -478,7 +484,6 @@
     "songName": "潮湿的心",
     "authorName": "Billy",
     "cover": "/static/music/images/xxx.jpg",
-    "playUrl": "https://webfs.tx.kugou.com/...mp3",
     "localPlayUrl": "/static/music/kugou/2e41e3fa4fbb4c9831f08a01d1e0e86f.mp3",
     "localPreviewUrl": "/static/music/preview/2e41e3fa4fbb4c9831f08a01d1e0e86f.mp3",
     "needVip": 1,
