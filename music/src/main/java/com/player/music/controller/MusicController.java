@@ -305,4 +305,22 @@ public class MusicController {
     public ResultEntity getVipPackageList() {
         return musicService.getVipPackageList();
     }
+
+    // 创建会员订单（待支付）
+    @PostMapping("/music/createVipOrder")
+    public ResultEntity createVipOrder(
+            @RequestParam(name = "packageId", required = true) int packageId,
+            @RequestHeader("X-User-Id") String userId
+    ) {
+        return musicService.createVipOrder(userId, packageId);
+    }
+
+    // 支付会员订单（mock 支付，直接成功）并开通/续费会员
+    @PostMapping("/music/payVipOrder")
+    public ResultEntity payVipOrder(
+            @RequestParam(name = "orderNo", required = true) String orderNo,
+            @RequestHeader("X-User-Id") String userId
+    ) {
+        return musicService.payVipOrder(userId, orderNo);
+    }
 }

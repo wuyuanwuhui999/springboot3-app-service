@@ -18,6 +18,10 @@ public interface IMusicService {
 
     ResultEntity getVipPackageList();
 
+    ResultEntity createVipOrder(String userId, int packageId);
+
+    ResultEntity payVipOrder(String userId, String orderNo);
+
     ResultEntity getMusicCategory();
 
     ResultEntity getMusicListByCategoryId(int categoryId, int pageNum, int pageSize, boolean isRedis, String token);

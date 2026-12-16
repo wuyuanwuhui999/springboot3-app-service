@@ -41,6 +41,8 @@
 | GET | /service/music/getMusicDetail | 歌曲详情（按歌曲 id 取播放地址，按会员身份下发完整地址/试听地址） | 需 |
 | GET | /service/music/getUserVipInfo | 查询当前用户最近一次会员情况（套餐/到期时间/是否会员/是否过期） | 需 |
 | GET | /service/music/getVipPackageList | 查询会员套餐列表（月度/季度/年度套餐） | 否 |
+| POST | /service/music/createVipOrder | 创建会员订单（待支付，返回 orderNo） | 需 |
+| POST | /service/music/payVipOrder | 支付会员订单（mock 支付）并开通/续费会员 | 需 |
 
 ## 接口详情
 
@@ -615,6 +617,68 @@
 }
 ```
 
+
+### 28. 创建会员订单（下单）
+
+`POST /service/music/createVipOrder?packageId=1`
+
+- 只允许购买**上架**（`status=1`）的套餐；订单里存套餐名/价格/天数快照（套餐日后改价不影响历史订单）
+- 本接口**只下单，不改变会员状态**；拿到 `orderNo` 后调用 `payVipOrder` 完成支付
+- 订单状态：`payStatus` 0=待支付 1=已支付 2=已取消 3=已退款（**不支持退款**，不会出现 3）
+
+**返回字段**：`orderNo`、`payStatus`(0)、`payType`(null)、`payTime`(null)、`price`、`packageId`、`packageName`、`durationDays`、
+`vipStartTime`(null)、`vipExpireTime`(null)，以及与当前会员状态相关的 `isVip`／`isExpired`／`isForever`／`vipLevel`／`startTime`／`expireTime`／`lastOrderNo`。
+
+### 29. 支付会员订单（mock 支付）并开通/续费
+
+`POST /service/music/payVipOrder?orderNo=VIP202612162143475969`
+
+- mock 支付：调用即成功（`payType=mock`、`payTime=now`、`transactionId=MOCK...`），同一事务里把订单改成已支付并更新 `music_user_vip`
+- **续费叠加规则**：
+  ```
+  base       = max(now(), 当前 expire_time)
+  new_expire = base + 套餐 duration_days
+  ```
+  - 还没过期（如剩 10 天）再买月度 30 天 → 在原到期时间上继续加 → 剩 40 天（10+30）
+  - 已过期 / 首次购买 → 从现在开始算（不会把已过去的失效天数算进去）
+  - 永久会员（`isForever=1`）或永久套餐（`packageType=forever`）→ 保持永久，不叠加
+  - `startTime` 只在首次开通时写入，续费保持不变
+- 订单表 `vip_start_time` = 本单生效起点（`base`），`vip_expire_time` = 本单生效后的到期时间，便于对账
+- **幂等**：订单已支付时再调，直接返回当前状态并 `msg="订单已支付，无需重复支付"`，不会重复叠加天数（并发支付用 `SELECT ... FOR UPDATE` + `pay_status=0` 条件更新兜住）
+- **不支持退款**：本项目不做退款功能
+- 只能支付自己的订单，别人的订单返回 `status=FAIL, msg="订单不存在"`
+
+**返回**：上面第 28 节的同结构字段（`payStatus=1`、`payType=mock`、`payTime`、`vipStartTime`、`vipExpireTime`
+以及最新的 `isVip`／`expireTime`／`startTime`／`lastOrderNo`），`msg="支付成功，会员已开通"`。
+
+**示例（未过期会员续费）**
+```json
+{
+  "data": {
+    "orderNo": "VIP202612162143475969",
+    "payStatus": 1,
+    "payType": "mock",
+    "payTime": "2026-12-16 21:43:47",
+    "price": 15.00,
+    "packageId": 1,
+    "packageName": "月度套餐",
+    "durationDays": 30,
+    "vipStartTime": "2027-01-14 22:19:58",
+    "vipExpireTime": "2027-02-13 22:19:58",
+    "isVip": true,
+    "isExpired": false,
+    "isForever": 0,
+    "vipLevel": 1,
+    "startTime": "2026-12-14 22:19:58",
+    "expireTime": "2027-02-13 22:19:58",
+    "lastOrderNo": "VIP202612162143475969"
+  },
+  "status": "SUCCESS",
+  "msg": "支付成功，会员已开通",
+  "total": null,
+  "token": null
+}
+```
 ## 请求体实体字段
 
 **MusicRecordEntity**
