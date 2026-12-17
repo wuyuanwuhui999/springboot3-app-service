@@ -109,6 +109,7 @@
 **CircleEntity（列表返回时，含扩展字段）**
 
 列表返回的 data 每项还包含：`id`、`userId`、`username`、`useravater`、`createTime`、`updateTime`、音乐字段（`musicSongName`/`musicAudioId`/`musicAuthorName`/`musicAlbumName`/`musicCover`/`musicPlayUrl`/`musicLocalPlayUrl`/`musicLyrics`）或电影字段（`movieId`/`movieName`/`movieDirector`/`movieStar`/`movieType`/`movieCountryLanguage`/`movieViewingState`/`movieReleaseTime`/`movieImg`/`movieClassify`/`movieLocalImg`/`movieScore`），以及 `circleLikes`（点赞列表）、`circleComments`（评论列表，含嵌套 replyList）。
+- 关联歌曲字段规则（`type=MUSIC`）：`musicPlayUrl` 恒为 `null`（第三方远程地址不下发）；免费歌（`music.need_vip=0`）才下发 `musicLocalPlayUrl` / `musicLyrics`，会员歌不下发（播放地址走 `getMusicDetail`，按会员身份返回完整地址或试听地址）。历史 SQL 里的 `m.permission` 已随 `music` 表改版删除（改用 `need_vip`），继续引用会报 `Unknown column` 并把整个列表吞成空数组。
 
 ## 涉及的表结构
 
