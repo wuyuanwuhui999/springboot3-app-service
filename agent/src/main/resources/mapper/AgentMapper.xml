@@ -111,7 +111,7 @@
 
     <!-- 当前用户是否有效会员（1=是 0=否） -->
     <select id="isVipUser" resultType="int">
-        select count(1) from music_user_vip
+        select count(1) from user_vip
         where user_id = #{userId}
           and (is_forever = 1 or expire_time &gt; now())
     </select>

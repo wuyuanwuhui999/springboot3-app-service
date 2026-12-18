@@ -51,7 +51,7 @@ spring:
 
 - 公共配置：`common-config.yaml`（多个服务共用，用 `${KEY:默认值}` 占位符引用）
 - 服务级配置：`gateway.yaml`、`user-service.yaml`、`movie-service.yaml`、`music-service.yaml`、
-  `social-service.yaml`、`circle-service.yaml`、`chat-service.yaml`、`tenant-service.yaml`、`agent-service.yaml`
+  `social-service.yaml`、`circle-service.yaml`、`chat-service.yaml`、`tenant-service.yaml`、`agent-service.yaml`、`pay-service.yaml`
   （可放 `server.port` 等服务独有项）
 - `optional:` 前缀保证 Nacos 不可用时退回本地默认值，不影响离线启动
 - 详细说明（dataId 对照表、优先级、热更新限制、排查命令）见 [docs/nacos-config.md](docs/nacos-config.md)

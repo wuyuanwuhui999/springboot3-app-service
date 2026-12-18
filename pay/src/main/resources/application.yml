@@ -1,0 +1,86 @@
+server:
+  port: 3012
+
+logging:
+  config: classpath:logback-spring.xml
+  level:
+    com.player.pay: DEBUG
+    org.springframework.web: DEBUG
+    com.alibaba.nacos: DEBUG
+    org.springframework.cloud.nacos: DEBUG
+
+spring:
+  # Nacos 配置中心（Spring Boot 3 / Spring Cloud 2022+ 必须用 config.import 才生效）
+  config:
+    import:
+      - optional:nacos:common-config.yaml?group=DEFAULT_GROUP
+      - optional:nacos:${spring.application.name}.yaml?group=DEFAULT_GROUP
+  cloud:
+    compatibility-verifier:
+      enabled: false
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: public
+        username: ${NACOS_USERNAME:nacos}
+        password: ${NACOS_PASSWORD:nacos}
+        group: DEFAULT_GROUP
+        weight: 1.0
+        ephemeral: true
+        heartbeat-interval: 15000
+        heartbeat-timeout: 30000
+        instance-expired-seconds: 90
+        metadata:
+          version: 1.0
+
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        username: ${NACOS_USERNAME:nacos}
+        password: ${NACOS_PASSWORD:nacos}
+        file-extension: yaml
+        group: DEFAULT_GROUP
+        namespace: public
+        shared-configs:
+          - data-id: common-config.yaml
+            group: DEFAULT_GROUP
+            refresh: true
+        extension-configs:
+          - data-id: ${spring.application.name}.yaml
+            group: DEFAULT_GROUP
+            refresh: true
+        enabled: true
+        import-check:
+          enabled: false
+
+  application:
+    name: pay-service
+
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:play}?characterEncoding=utf-8&useSSL=false&serverTimezone=Asia/Shanghai
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:wwq_2021}
+    driverClassName: com.mysql.cj.jdbc.Driver
+    initialSize: 5
+    minIdle: 5
+    maxActive: 20
+    maxWait: 10000
+    testOnBorrow: true
+    testOnReturn: false
+    timeBetweenEvictionRunsMillis: 60000
+    minEvictableIdleTimeMillis: 300000
+
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+
+  http:
+    client:
+      type: simple
+
+mybatis:
+  mapper-locations: classpath:mapper/**/*.xml
+  type-aliases-package: com.player.pay.entity
+  configuration:
+    use-actual-param-name: true
+    mapUnderscoreToCamelCase: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl

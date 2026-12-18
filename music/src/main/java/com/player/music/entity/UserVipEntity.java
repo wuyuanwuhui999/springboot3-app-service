@@ -6,13 +6,13 @@ import lombok.Data;
 import java.util.Date;
 
 /**
- * 用户会员表（music_user_vip）
+ * 用户会员表（user_vip）
  * <p>
  * 一人一条，是否会员只看 expire_time &gt; now()（is_forever=1 时永久有效）。
  */
 @Data
 @Schema(description = "用户会员信息")
-public class MusicUserVipEntity {
+public class UserVipEntity {
 
     @Schema(description = "主键")
     private Integer id;

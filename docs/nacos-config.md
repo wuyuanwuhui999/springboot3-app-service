@@ -56,6 +56,8 @@ spring:
 | chat | chat-service | `chat-service.yaml` | 3006 |
 | tenant | tenant-service | `tenant-service.yaml` | 3007 |
 | agent | agent-service | `agent-service.yaml` | 3010 |
+| company | company-service | `company-service.yaml` | 3011 |
+| pay | pay-service | `pay-service.yaml` | 3012 |
 
 所有模块另外都会加载公共配置 `common-config.yaml`。
 

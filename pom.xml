@@ -23,6 +23,7 @@
         <module>gateway</module>
         <module>agent</module>
         <module>company</module>
+        <module>pay</module>
     </modules>
 
     <!-- 统一属性配置 -->

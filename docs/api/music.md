@@ -39,10 +39,6 @@
 | POST | /service/music/insertMusicFavorite/{musicId} | 添加到收藏夹 | 需 |
 | GET | /service/music/getRecommendMusic | 猜你喜欢（前5条） | 需 |
 | GET | /service/music/getMusicDetail | 歌曲详情（按歌曲 id 取播放地址，按会员身份下发完整地址/试听地址） | 需 |
-| GET | /service/music/getUserVipInfo | 查询当前用户最近一次会员情况（套餐/到期时间/是否会员/是否过期） | 需 |
-| GET | /service/music/getVipPackageList | 查询会员套餐列表（月度/季度/年度套餐） | 否 |
-| POST | /service/music/createVipOrder | 创建会员订单（待支付，返回 orderNo） | 需 |
-| POST | /service/music/payVipOrder | 支付会员订单（mock 支付）并开通/续费会员 | 需 |
 
 ## 接口详情
 
@@ -446,14 +442,14 @@
 前端判断：`localPlayUrl` 为空 → 播 `localPreviewUrl`（试听），并弹「开通会员」提示。
 
 - **`playUrl`（第三方远程播放地址，可能失效）任何接口都不返回**，播放地址只用本地服务器地址（`localPlayUrl` / `localPreviewUrl`）。
-- 会员判断来源：`music_user_vip` 表，`is_forever=1` 或 `expire_time > now()` 即为有效会员；无记录/已过期均按非会员处理。
+- 会员判断来源：`user_vip` 表，`is_forever=1` 或 `expire_time > now()` 即为有效会员；无记录/已过期均按非会员处理。
 - 分类列表（`getMusicListByCategoryId`）与搜索（`searchMusic`）**不返回** `localPlayUrl` / `localPreviewUrl`，播放地址统一走 `getMusicDetail`
 - 覆盖接口：所有返回音乐对象的接口（搜索、按分类、按歌手、播放记录、点赞、收藏夹音乐、猜你喜欢、多条件查询、智能搜索）以及 agent 的 `<music>` 标签（`localPlayUrl` / `localPreviewUrl` 同样按会员状态下发，并带 `needVip` / `duration` / `isPreview`）。
 - 列表里没有 `need_vip=1` 的歌曲时不会查会员表（零额外查询）。
 - 返回里字段：`needVip`、`duration`、`localPreviewUrl`、`isPreview`。
 - `duration` 由 `test/update_music_duration.py` 批量从本地音频文件（ffprobe）回填（FastAPI 项目 `test/` 目录，手动执行）。
 
-**会员相关表**（已建）：`music_vip_package`（套餐）、`music_user_vip`（用户会员/到期时间）、`music_vip_order`（订单）。
+**会员相关表**（`vip_package` / `vip_order` / `user_vip`）与会员套餐/下单/支付接口（`getVipPackageList` / `getUserVipInfo` / `createVipOrder` / `payVipOrder`）都在 **pay 模块**，见 [pay.md](./pay.md)；本模块只读 `user_vip` 判断能否下发完整播放地址。
 `music_vip_song` 表与 `music.permission` 字段已删除（改用 `music` 表上的 `need_vip` / `local_preview_url`）。
 
 
@@ -469,7 +465,7 @@
 | 歌曲 | 用户 | localPlayUrl | localPreviewUrl | isPreview |
 |------|------|--------------|-----------------|-----------|
 | need_vip=0（免费） | 任意 | 完整地址 | 试听地址（可空） | 不返回 |
-| need_vip=1（会员） | 有效会员（`music_user_vip`：`is_forever=1` 或 `expire_time > now()`） | 完整地址 | 试听地址（可空） | 不返回 |
+| need_vip=1（会员） | 有效会员（`user_vip`：`is_forever=1` 或 `expire_time > now()`） | 完整地址 | 试听地址（可空） | 不返回 |
 | need_vip=1（会员） | 非会员 / 未登录 | **null** | 试听地址（可能为 null） | true |
 
 前端逻辑：`localPlayUrl` 为空 → 用 `localPreviewUrl` 播放试听，并弹购买会员提示（`needVip=1 && !localPlayUrl`）。
@@ -501,184 +497,8 @@
 ```
 
 
-### 26. 查询用户会员情况
+> 会员相关接口（`getUserVipInfo` / `getVipPackageList` / `createVipOrder` / `payVipOrder`）已迁到 **pay 模块**，接口路径前缀 `/service/pay/...`，详见 [pay.md](./pay.md)。
 
-`GET /service/music/getUserVipInfo`
-
-返回当前登录用户**最近一次**会员情况；前端「是否会员、是否已过期、会员过期时间、过期多少天」都用这个接口
-（**过期多少天由前端按 `expireTime` 与当前时间计算**，服务端不返回天数）。
-
-**返回字段**
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| isVip | bool | 是否为有效会员（`isForever=1` 或 `expireTime > 当前时间`） |
-| isExpired | bool | 是否已过期（有会员记录但 `expireTime` 已过） |
-| isForever | int | 是否永久会员：1=是 0=否 |
-| vipLevel | int | 会员等级（目前都是 1） |
-| startTime | string? | 本段会员起始时间 |
-| expireTime | string? | 会员到期时间（永久会员为 `9999-12-31 23:59:59`） |
-| packageId | int? | 最近一次购买的套餐 ID（`music_vip_package.id`） |
-| packageName | string? | 最近一次购买的套餐名称（月度套餐 / 季度套餐 / 年度套餐…） |
-| lastOrderNo | string? | 最近一次订单号（`music_vip_order.order_no`） |
-
-没有会员记录时：`isVip=false`、`isExpired=false`，其余字段为 `null`。
-
-**示例（有效会员）**
-
-```json
-{
-  "data": {
-    "isVip": true,
-    "isExpired": false,
-    "isForever": 0,
-    "vipLevel": 1,
-    "startTime": "2026-12-14 22:19:58",
-    "expireTime": "2027-01-13 22:19:58",
-    "packageId": 1,
-    "packageName": "月度套餐",
-    "lastOrderNo": "VIP202612142219580001"
-  },
-  "status": "SUCCESS",
-  "msg": null,
-  "total": null,
-  "token": null
-}
-```
-
-**示例（已过期 / 从未开通）**
-
-```json
-{"data": {"isVip": false, "isExpired": true,  "isForever": 0, "expireTime": "2026-11-01 12:00:00", "packageId": 1, "packageName": "月度套餐", "lastOrderNo": "VIP..."}, "status": "SUCCESS"}
-{"data": {"isVip": false, "isExpired": false, "isForever": 0, "expireTime": null, "packageId": null, "packageName": null, "lastOrderNo": null}, "status": "SUCCESS"}
-```
-
-
-### 27. 查询会员套餐列表
-
-`GET /service/music/getVipPackageList`
-
-只返回**上架**（`status=1`）的套餐，按 `sort` 升序、`id` 升序。不依赖用户身份（无需 `X-User-Id`）。
-
-**返回字段**
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| id | int | 套餐 ID |
-| name | string | 套餐名称（月度套餐 / 季度套餐 / 年度套餐…） |
-| packageType | string | `duration`=时长套餐，`forever`=永久 |
-| price | number | 现价（元） |
-| originalPrice | number? | 原价（划线价） |
-| durationDays | int | 有效天数（永久套餐为 0） |
-| description | string? | 套餐说明（一句话卖点） |
-| benefit | string[]? | 权益说明（库里存 JSON 数组字符串，接口已解析成数组） |
-| isRecommend | int | 是否推荐：1=推荐（前端高亮） 0=否 |
-| sort | int | 排序，越小越靠前 |
-| status | int | 1=上架 0=下架 |
-
-`total` 为套餐条数。
-
-**示例**
-
-```json
-{
-  "data": [
-    {
-      "id": 1,
-      "name": "月度套餐",
-      "packageType": "duration",
-      "price": 15.0,
-      "originalPrice": 18.0,
-      "durationDays": 30,
-      "description": "30天畅听会员专享歌曲",
-      "benefit": ["会员专享歌曲", "试听无限次"],
-      "isRecommend": 0,
-      "sort": 1,
-      "status": 1
-    },
-    {
-      "id": 2,
-      "name": "季度套餐",
-      "packageType": "duration",
-      "price": 40.0,
-      "originalPrice": 54.0,
-      "durationDays": 90,
-      "description": "90天畅听会员专享歌曲，更划算",
-      "benefit": ["会员专享歌曲", "试听无限次", "季度特惠"],
-      "isRecommend": 1,
-      "sort": 2,
-      "status": 1
-    }
-  ],
-  "status": "SUCCESS",
-  "msg": null,
-  "total": 3,
-  "token": null
-}
-```
-
-
-### 28. 创建会员订单（下单）
-
-`POST /service/music/createVipOrder?packageId=1`
-
-- 只允许购买**上架**（`status=1`）的套餐；订单里存套餐名/价格/天数快照（套餐日后改价不影响历史订单）
-- 本接口**只下单，不改变会员状态**；拿到 `orderNo` 后调用 `payVipOrder` 完成支付
-- 订单状态：`payStatus` 0=待支付 1=已支付 2=已取消 3=已退款（**不支持退款**，不会出现 3）
-
-**返回字段**：`orderNo`、`payStatus`(0)、`payType`(null)、`payTime`(null)、`price`、`packageId`、`packageName`、`durationDays`、
-`vipStartTime`(null)、`vipExpireTime`(null)，以及与当前会员状态相关的 `isVip`／`isExpired`／`isForever`／`vipLevel`／`startTime`／`expireTime`／`lastOrderNo`。
-
-### 29. 支付会员订单（mock 支付）并开通/续费
-
-`POST /service/music/payVipOrder?orderNo=VIP202612162143475969`
-
-- mock 支付：调用即成功（`payType=mock`、`payTime=now`、`transactionId=MOCK...`），同一事务里把订单改成已支付并更新 `music_user_vip`
-- **续费叠加规则**：
-  ```
-  base       = max(now(), 当前 expire_time)
-  new_expire = base + 套餐 duration_days
-  ```
-  - 还没过期（如剩 10 天）再买月度 30 天 → 在原到期时间上继续加 → 剩 40 天（10+30）
-  - 已过期 / 首次购买 → 从现在开始算（不会把已过去的失效天数算进去）
-  - 永久会员（`isForever=1`）或永久套餐（`packageType=forever`）→ 保持永久，不叠加
-  - `startTime` 只在首次开通时写入，续费保持不变
-- 订单表 `vip_start_time` = 本单生效起点（`base`），`vip_expire_time` = 本单生效后的到期时间，便于对账
-- **幂等**：订单已支付时再调，直接返回当前状态并 `msg="订单已支付，无需重复支付"`，不会重复叠加天数（并发支付用 `SELECT ... FOR UPDATE` + `pay_status=0` 条件更新兜住）
-- **不支持退款**：本项目不做退款功能
-- 只能支付自己的订单，别人的订单返回 `status=FAIL, msg="订单不存在"`
-
-**返回**：上面第 28 节的同结构字段（`payStatus=1`、`payType=mock`、`payTime`、`vipStartTime`、`vipExpireTime`
-以及最新的 `isVip`／`expireTime`／`startTime`／`lastOrderNo`），`msg="支付成功，会员已开通"`。
-
-**示例（未过期会员续费）**
-```json
-{
-  "data": {
-    "orderNo": "VIP202612162143475969",
-    "payStatus": 1,
-    "payType": "mock",
-    "payTime": "2026-12-16 21:43:47",
-    "price": 15.00,
-    "packageId": 1,
-    "packageName": "月度套餐",
-    "durationDays": 30,
-    "vipStartTime": "2027-01-14 22:19:58",
-    "vipExpireTime": "2027-02-13 22:19:58",
-    "isVip": true,
-    "isExpired": false,
-    "isForever": 0,
-    "vipLevel": 1,
-    "startTime": "2026-12-14 22:19:58",
-    "expireTime": "2027-02-13 22:19:58",
-    "lastOrderNo": "VIP202612162143475969"
-  },
-  "status": "SUCCESS",
-  "msg": "支付成功，会员已开通",
-  "total": null,
-  "token": null
-}
-```
 ## 请求体实体字段
 
 **MusicRecordEntity**

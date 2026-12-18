@@ -14,13 +14,9 @@ public interface IMusicService {
 
     ResultEntity getMusicDetail(int musicId, String userId);
 
-    ResultEntity getUserVipInfo(String userId);
 
-    ResultEntity getVipPackageList();
 
-    ResultEntity createVipOrder(String userId, int packageId);
 
-    ResultEntity payVipOrder(String userId, String orderNo);
 
     ResultEntity getMusicCategory();
 

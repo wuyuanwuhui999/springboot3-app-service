@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.player.pay.mapper.PayMapper">
+
+    <!-- 用户会员记录（user_vip，一人一条；音乐/电影共用） -->
+    <select id="getUserVip" resultType="com.player.pay.entity.UserVipEntity">
+        select id, user_id as userId, vip_level as vipLevel, start_time as startTime, expire_time as expireTime,
+               is_forever as isForever, last_package_id as lastPackageId, last_order_no as lastOrderNo,
+               create_time as createTime, update_time as updateTime
+        from user_vip
+        where user_id = #{userId}
+        limit 1
+    </select>
+
+    <!-- 套餐名称（用户会员信息里展示最近一次购买的套餐） -->
+    <select id="getVipPackageName" resultType="string">
+        select name from vip_package where id = #{packageId} limit 1
+    </select>
+
+    <!-- 会员套餐列表：只取上架（status=1）的，按 sort 升序、id 升序 -->
+    <select id="getVipPackageList" resultType="com.player.pay.entity.VipPackageEntity">
+        select id, name, package_type, price, original_price, duration_days, description,
+               benefit, is_recommend, sort, status, create_time, update_time
+        from vip_package
+        where status = 1
+        order by sort asc, id asc
+    </select>
+
+    <!-- 按 id 取套餐（含下架的；下单/支付时用） -->
+    <select id="getVipPackageById" resultType="com.player.pay.entity.VipPackageEntity">
+        select id, name, package_type, price, original_price, duration_days, description,
+               benefit, is_recommend, sort, status, create_time, update_time
+        from vip_package
+        where id = #{packageId}
+        limit 1
+    </select>
+
+    <!-- 新增会员订单（待支付） -->
+    <insert id="insertVipOrder" useGeneratedKeys="true" keyProperty="id">
+        insert into vip_order(order_no, user_id, package_id, package_name, price, duration_days,
+                              pay_status, create_time, update_time)
+        values (#{orderNo}, #{userId}, #{packageId}, #{packageName}, #{price}, #{durationDays},
+                0, now(), now())
+    </insert>
+
+    <!-- 按订单号查订单 -->
+    <select id="getVipOrderByNo" resultType="com.player.pay.entity.VipOrderEntity">
+        select id, order_no as orderNo, user_id as userId, package_id as packageId, package_name as packageName,
+               price, duration_days as durationDays, pay_status as payStatus, pay_type as payType,
+               pay_time as payTime, transaction_id as transactionId,
+               vip_start_time as vipStartTime, vip_expire_time as vipExpireTime,
+               create_time as createTime, update_time as updateTime
+        from vip_order
+        where order_no = #{orderNo}
+        limit 1
+    </select>
+
+    <!-- 订单 待支付 -> 已支付（幂等：只更新 pay_status=0 的行） -->
+    <update id="markVipOrderPaid">
+        update vip_order
+        set pay_status = 1,
+            pay_type = #{payType},
+            pay_time = now(),
+            transaction_id = #{transactionId},
+            update_time = now()
+        where order_no = #{orderNo}
+          and pay_status = 0
+    </update>
+
+    <!-- 回填订单的 vip_start_time / vip_expire_time -->
+    <update id="updateVipOrderTimes">
+        update vip_order
+        set vip_start_time = #{vipStartTime},
+            vip_expire_time = #{vipExpireTime},
+            update_time = now()
+        where order_no = #{orderNo}
+    </update>
+
+    <!-- 锁住用户的会员行（当前读加排他锁） -->
+    <select id="lockUserVip" resultType="com.player.pay.entity.UserVipEntity">
+        select id, user_id as userId, vip_level as vipLevel, start_time as startTime, expire_time as expireTime,
+               is_forever as isForever, last_package_id as lastPackageId, last_order_no as lastOrderNo,
+               create_time as createTime, update_time as updateTime
+        from user_vip
+        where user_id = #{userId}
+        for update
+    </select>
+
+    <!-- 新增用户会员记录 -->
+    <insert id="insertUserVip">
+        insert into user_vip(user_id, vip_level, start_time, expire_time, is_forever,
+                             last_package_id, last_order_no, create_time, update_time)
+        values (#{userId}, 1, #{startTime}, #{expireTime}, #{isForever},
+                #{lastPackageId}, #{lastOrderNo}, now(), now())
+    </insert>
+
+    <!-- 更新用户会员记录 -->
+    <update id="updateUserVip">
+        update user_vip
+        set expire_time = #{expireTime},
+            is_forever = #{isForever},
+            last_package_id = #{lastPackageId},
+            last_order_no = #{lastOrderNo},
+            update_time = now()
+        where user_id = #{userId}
+    </update>
+
+</mapper>

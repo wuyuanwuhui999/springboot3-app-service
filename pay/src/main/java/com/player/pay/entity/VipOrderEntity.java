@@ -1,4 +1,4 @@
-package com.player.music.entity;
+package com.player.pay.entity;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
@@ -7,13 +7,13 @@ import java.math.BigDecimal;
 import java.util.Date;
 
 /**
- * 音乐会员订单表（music_vip_order）
+ * 会员订单表（vip_order）
  * <p>
  * pay_status：0=待支付 1=已支付 2=已取消 3=已退款（本项目不支持退款，不会出现 3）
  */
 @Data
 @Schema(description = "会员订单")
-public class MusicVipOrderEntity {
+public class VipOrderEntity {
 
     @Schema(description = "主键")
     private Integer id;

@@ -71,6 +71,13 @@ spring:
           filters:
             - StripPrefix=0
 
+        - id: pay
+          uri: lb://pay-service
+          predicates:
+            - Path=/service/pay/**
+          filters:
+            - StripPrefix=0
+
         - id: user
           uri: lb://user-service
           predicates:

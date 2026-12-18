@@ -61,7 +61,7 @@ public interface AgentMapper {
 
     List<Map<String, Object>> selectMusicByIds(@Param("musicIds") List<Long> musicIds, @Param("limit") int limit);
 
-    /** 当前用户是否是有效会员（music_user_vip：is_forever=1 或 expire_time &gt; now()）返回 1/0 */
+    /** 当前用户是否是有效会员（user_vip：is_forever=1 或 expire_time &gt; now()）返回 1/0 */
     int isVipUser(@Param("userId") String userId);
 
     /** 发音乐圈（写 circle 表，type=MUSIC，relation_id = music.id） */

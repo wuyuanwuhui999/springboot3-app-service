@@ -292,35 +292,4 @@ public class MusicController {
         return musicService.getMusicDetail(musicId, userId);
     }
 
-    // 查询当前用户最近一次会员情况（套餐 / 到期时间 / 是否会员 / 是否已过期；过期天数由前端计算）
-    @GetMapping("/music/getUserVipInfo")
-    public ResultEntity getUserVipInfo(
-            @RequestHeader("X-User-Id") String userId
-    ) {
-        return musicService.getUserVipInfo(userId);
-    }
-
-    // 查询会员套餐列表（月度/季度/年度套餐；只返回上架的，按 sort 升序）
-    @GetMapping("/music/getVipPackageList")
-    public ResultEntity getVipPackageList() {
-        return musicService.getVipPackageList();
-    }
-
-    // 创建会员订单（待支付）
-    @PostMapping("/music/createVipOrder")
-    public ResultEntity createVipOrder(
-            @RequestParam(name = "packageId", required = true) int packageId,
-            @RequestHeader("X-User-Id") String userId
-    ) {
-        return musicService.createVipOrder(userId, packageId);
-    }
-
-    // 支付会员订单（mock 支付，直接成功）并开通/续费会员
-    @PostMapping("/music/payVipOrder")
-    public ResultEntity payVipOrder(
-            @RequestParam(name = "orderNo", required = true) String orderNo,
-            @RequestHeader("X-User-Id") String userId
-    ) {
-        return musicService.payVipOrder(userId, orderNo);
-    }
 }

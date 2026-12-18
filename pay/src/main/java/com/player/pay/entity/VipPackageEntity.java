@@ -1,4 +1,4 @@
-package com.player.music.entity;
+package com.player.pay.entity;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
@@ -7,13 +7,13 @@ import java.math.BigDecimal;
 import java.util.Date;
 
 /**
- * 音乐会员套餐表（music_vip_package）
+ * 会员套餐表（vip_package）
  * <p>
  * 字段驼峰映射由 MyBatis 的 mapUnderscoreToCamelCase 自动完成。
  */
 @Data
 @Schema(description = "会员套餐")
-public class MusicVipPackageEntity {
+public class VipPackageEntity {
 
     @Schema(description = "主键")
     private Integer id;
