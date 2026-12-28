@@ -33,6 +33,15 @@ public class ChatClientConfig {
     private AgentMapper agentMapper;
 
     public ChatClient getChatClient(String modelId, ChatMemory chatMemory) {
+        return getChatClient(modelId, chatMemory, null);
+    }
+
+    /**
+     * 同上，但可指定是否深度思考（showThink）。
+     * ollama 侧：支持 thinking 的模型（如 qwen3.5/qwen3.8）不显式关闭时会一直「思考」，响应很慢（可能几分钟），
+     * 所以 showThink != true 时直接 disableThinking()。
+     */
+    public ChatClient getChatClient(String modelId, ChatMemory chatMemory, Boolean showThink) {
         ChatModelEntity chatModelEntity = agentMapper.getModelById(modelId);
         ChatModel chatModel;
         String baseUrl = chatModelEntity.getBaseUrl();
@@ -45,10 +54,16 @@ public class ChatClientConfig {
             OllamaApi ollamaApi = OllamaApi.builder()
                     .baseUrl(baseUrl)
                     .build();
-            OllamaChatOptions ollamaChatOptions = OllamaChatOptions.builder()
+            OllamaChatOptions.Builder ollamaOptionsBuilder = OllamaChatOptions.builder()
                     .model(modelName)
-                    .temperature(0.7)
-                    .build();
+                    .temperature(0.7);
+            // 是否深度思考：不显式设置时支持 thinking 的模型（qwen3.5/qwen3.8）会默认一直思考，响应极慢
+            if (Boolean.TRUE.equals(showThink)) {
+                ollamaOptionsBuilder.enableThinking();
+            } else {
+                ollamaOptionsBuilder.disableThinking();
+            }
+            OllamaChatOptions ollamaChatOptions = ollamaOptionsBuilder.build();
             chatModel = OllamaChatModel.builder()
                     .ollamaApi(ollamaApi)
                     .defaultOptions(ollamaChatOptions)

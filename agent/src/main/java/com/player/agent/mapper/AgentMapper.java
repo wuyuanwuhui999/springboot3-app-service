@@ -61,6 +61,11 @@ public interface AgentMapper {
 
     List<Map<String, Object>> selectMusicByIds(@Param("musicIds") List<Long> musicIds, @Param("limit") int limit);
 
+    /**
+     * 关键词查歌（ReAct 工具 queryMusic 用）：歌名 / 歌手 / 专辑 / 标签 / 分类 任一模糊命中
+     */
+    List<Map<String, Object>> searchMusicByKeyword(@Param("keyword") String keyword, @Param("limit") int limit);
+
     /** 当前用户是否是有效会员（user_vip：is_forever=1 或 expire_time &gt; now()）返回 1/0 */
     int isVipUser(@Param("userId") String userId);
 

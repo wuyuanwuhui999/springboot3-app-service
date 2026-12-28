@@ -8,6 +8,7 @@ import com.player.agent.constants.SystemtConstants;
 import com.player.agent.entity.AgentParamsEntity;
 import com.player.agent.mapper.AgentMapper;
 import com.player.agent.tool.AgentMusicTool;
+import com.player.agent.tool.AgentNativeTools;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
@@ -121,7 +122,16 @@ public class AgentUtils {
 
         log.info("发送SQL生成请求 - 查询类型: {}, 用户查询: {}", params.getType(), params.getPrompt());
 
-        String sqlResponse = chatClient.prompt(prompt).call().content();
+        // 注意：ChatClient 默认挂了 MessageChatMemoryAdvisor，必须传会话ID（否则报 conversationId cannot be null）
+        String sqlResponse = chatClient.prompt(prompt)
+                .advisors(advisorSpec -> {
+                    advisorSpec.param("CHAT_ID", params.getChatId());
+                    advisorSpec.param("USER_ID", params.getUserId());
+                    advisorSpec.param(ChatMemory.CONVERSATION_ID,
+                            MongoChatMemory.conversationId(params.getUserId(), params.getChatId()));
+                })
+                .call()
+                .content();
         log.info("收到SQL生成响应: {}", sqlResponse);
 
         // --- 新增：清理响应内容，移除可能存在的JSON代码块标记 ---
@@ -284,19 +294,24 @@ public class AgentUtils {
      * 工具调用阶段：让大模型从工具清单里选一个工具 -> 服务端执行 -> 返回给用户的话术。
      * 返回 null 表示没有匹配到任何工具（调用方据此回复「只能回答与音乐相关的问题」）。
      */
+    /**
+     * 多工具调用（Spring AI 原生 tool calling）：把 {@link AgentNativeTools} 交给模型，
+     * ChatModel 内部会自动循环「模型 → 执行 tool_calls → 结果回填模型」，直到模型不再调用工具，
+     * 因此一句话可以连续调用多个工具（创建收藏夹 → 查询歌曲 → 加入收藏夹）。
+     *
+     * <p>注意：Spring AI 1.1.x 的多步循环没有内置步数上限，这里靠提示词（最多 5 步）+ 工具描述约束；
+     * 想硬控可把 chatModel 的 internalToolExecutionEnabled 置 false 后自己 while 循环。
+     */
     private static String handleToolIntent(AgentParamsEntity params, ChatClient chatClient) {
         try {
-            String systemPrompt = SystemtConstants.TOOL_SELECTION_PROMPT
-                    .replace("{tools}", AgentMusicTool.renderToolCatalog());
-            Prompt prompt = new Prompt(List.of(
-                    new SystemMessage(systemPrompt),
-                    new UserMessage("用户输入: " + params.getPrompt())
-            ));
-
-            log.info("进入工具调用阶段 - 可用工具: {}", AgentMusicTool.toolNames());
+            AgentNativeTools tools = new AgentNativeTools(params.getUserId(), agentMapper, agentMusicTool);
+            log.info("进入工具调用阶段（原生 tool calling，多步自动循环） - 工具: queryMusic/createFavoriteDirectory/addMusicToFavorite/deleteFavoriteDirectory/renameFavoriteDirectory/shareMusicToCircle");
 
             // 带上会话记忆：用户说「这首歌」时要能从上一轮的 <music> 标签里拿到歌曲 id
-            String raw = chatClient.prompt(prompt)
+            String reply = chatClient.prompt()
+                    .system(SystemtConstants.AGENT_TOOL_SYSTEM_PROMPT)
+                    .user(params.getPrompt())
+                    .tools(tools)
                     .advisors(advisorSpec -> {
                         advisorSpec.param("CHAT_ID", params.getChatId());
                         advisorSpec.param("USER_ID", params.getUserId());
@@ -305,15 +320,13 @@ public class AgentUtils {
                     })
                     .call()
                     .content();
-            log.info("工具选择原始返回: {}", raw);
-
-            AgentMusicTool.ToolIntent intent = AgentMusicTool.parseToolSelection(raw);
-            if (intent.isEmpty()) {
-                log.info("没有匹配到工具，回复统一提示");
+            log.info("原生工具调用结束，回复: {}", reply);
+            if (reply == null || reply.trim().isEmpty()) {
                 return null;
             }
-            log.info("执行工具: {}, 参数: {}", intent.getTool(), intent.getParams());
-            return agentMusicTool.execute(params.getUserId(), intent.getTool(), intent.getParams());
+            // 工具调用过程中查过歌曲（queryMusic）-> 末尾追加 <music> 标签，与 FastAPI 侧一致
+            String musicTag = buildMusicTag(tools.getLastMusicRows(), params.getUserId());
+            return musicTag.isEmpty() ? reply : reply + musicTag;
         } catch (Exception e) {
             log.error("工具调用处理失败", e);
             return null;

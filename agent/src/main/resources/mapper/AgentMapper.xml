@@ -115,4 +115,31 @@
         where user_id = #{userId}
           and (is_forever = 1 or expire_time &gt; now())
     </select>
+
+    <!-- 关键词查歌（ReAct 工具 queryMusic）：歌名 / 歌手 / 专辑 / 标签 / 分类 任一模糊命中，返回精简字段控制 token -->
+    <select id="searchMusicByKeyword" resultType="java.util.Map">
+        SELECT id, song_name AS songName, author_name AS authorName, album_name AS albumName,
+               cover, label, duration, need_vip AS needVip,
+               local_play_url AS localPlayUrl, local_preview_url AS localPreviewUrl
+        FROM music
+        WHERE 1 = 1
+        <if test="keyword != null and keyword != ''">
+            AND (
+                song_name LIKE CONCAT('%', #{keyword}, '%')
+                OR author_name LIKE CONCAT('%', #{keyword}, '%')
+                OR album_name LIKE CONCAT('%', #{keyword}, '%')
+                OR label LIKE CONCAT('%', #{keyword}, '%')
+                OR EXISTS (
+                    SELECT 1 FROM music_category_relation mcr
+                    JOIN music_category mc ON mc.id = mcr.category_id
+                    WHERE mcr.music_id = music.id
+                      AND (mc.category LIKE CONCAT('%', #{keyword}, '%')
+                           OR mc.classify LIKE CONCAT('%', #{keyword}, '%'))
+                )
+            )
+        </if>
+        ORDER BY is_hot DESC, id ASC
+        LIMIT #{limit}
+    </select>
+
 </mapper>
