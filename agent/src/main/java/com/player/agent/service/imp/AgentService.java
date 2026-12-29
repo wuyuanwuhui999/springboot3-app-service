@@ -79,9 +79,14 @@ public class AgentService implements IAgentService {
 
         return AgentUtils.processChat(agentParamsEntity, chatClient, SystemtConstants.MUSIC_SYSTEMT_PROMPT)
                 .doOnNext(responsePart -> {
-                    // 累积响应内容
-                    responseCollector.append(responsePart);
-                    chatEntity.setContent(responseCollector.toString());
+                    // 工具调用的进度文本（"正在调用工具：…" / "· 工具名 → 结果…"）只推给前端做反馈，
+                    // 不写入聊天记录——聊天记录只保存最终回答（与 FastAPI 侧一致）
+                    boolean progressLine = responsePart != null
+                            && (responsePart.startsWith("正在调用工具：") || responsePart.startsWith("· "));
+                    if (!progressLine) {
+                        responseCollector.append(responsePart);
+                        chatEntity.setContent(responseCollector.toString());
+                    }
                     // 分片回调（WebSocket 推送；HTTP 为空实现）
                     if (responseHandler != null) {
                         responseHandler.accept(responsePart);

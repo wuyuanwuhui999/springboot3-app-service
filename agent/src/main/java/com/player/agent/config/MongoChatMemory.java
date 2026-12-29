@@ -20,7 +20,9 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
@@ -119,6 +121,65 @@ public class MongoChatMemory implements ChatMemory {
             log.debug("会话记忆已清理 - 会话ID: {}", conversationId);
         } catch (Exception e) {
             log.error("清理会话记忆失败 - 会话ID: {}", conversationId, e);
+        }
+    }
+
+    // ==================== ReAct 工具上下文（跨轮次：上一轮查过的歌 / 操作过的收藏夹） ====================
+
+    /** ReAct 工具上下文文档的 _id（与会话历史同集合、共用 update_time 的 TTL 索引） */
+    public static String toolContextId(String userId, String chatId) {
+        return "agent_context:" + userId + ":" + chatId;
+    }
+
+    /**
+     * 读取上一轮的工具上下文（不存在/异常返回空 Map）。
+     * 返回字段：last_music_ids(List&lt;Long&gt;)、last_favorite_name(String)
+     */
+    public Map<String, Object> getToolContext(String userId, String chatId) {
+        Map<String, Object> result = new HashMap<>();
+        if (userId == null || chatId == null) {
+            return result;
+        }
+        try {
+            Document doc = mongoTemplate.findOne(
+                    new Query(Criteria.where("_id").is(toolContextId(userId, chatId))),
+                    Document.class, COLLECTION);
+            if (doc == null) {
+                return result;
+            }
+            Object ids = doc.get("last_music_ids");
+            if (ids instanceof List<?> list) {
+                result.put("last_music_ids", list);
+            }
+            Object favorite = doc.get("last_favorite_name");
+            if (favorite != null) {
+                result.put("last_favorite_name", favorite);
+            }
+            log.debug("已读取 ReAct 工具上下文 - 会话: {}, 歌曲数: {}", toolContextId(userId, chatId),
+                    ((List<?>) result.getOrDefault("last_music_ids", List.of())).size());
+        } catch (Exception e) {
+            log.warn("读取 ReAct 工具上下文失败 - 会话: {}", toolContextId(userId, chatId), e);
+        }
+        return result;
+    }
+
+    /** 保存本轮结束后的工具上下文（upsert） */
+    public void saveToolContext(String userId, String chatId, List<Long> lastMusicIds, String lastFavoriteName) {
+        if (userId == null || chatId == null) {
+            return;
+        }
+        try {
+            Update update = new Update()
+                    .set("user_id", userId)
+                    .set("chat_id", chatId)
+                    .set("last_music_ids", lastMusicIds == null ? List.of() : lastMusicIds)
+                    .set("last_favorite_name", lastFavoriteName)
+                    .set("update_time", new Date());
+            mongoTemplate.upsert(new Query(Criteria.where("_id").is(toolContextId(userId, chatId))), update, COLLECTION);
+            log.debug("已保存 ReAct 工具上下文 - 会话: {}, 歌曲数: {}", toolContextId(userId, chatId),
+                    lastMusicIds == null ? 0 : lastMusicIds.size());
+        } catch (Exception e) {
+            log.warn("保存 ReAct 工具上下文失败 - 会话: {}", toolContextId(userId, chatId), e);
         }
     }
 

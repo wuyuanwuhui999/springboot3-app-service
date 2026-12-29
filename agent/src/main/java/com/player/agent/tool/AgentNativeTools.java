@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * ReAct（多工具链式调用）用的原生工具集：每次请求 new 一个，userId 由服务端绑定（不让大模型传）。
@@ -46,10 +47,74 @@ public class AgentNativeTools {
     /** 上一步创建/操作的收藏夹名（工具间数据传递） */
     private String lastFavoriteName;
 
+    /** 进度输出（流式反馈用，可为 null）：每步工具调用前/后各吐一句 */
+    private final Consumer<String> progress;
+    /** 实际执行过的工具次数（异常时的兜底判断用：执行过写操作就不能再走旧路径重复执行） */
+    private int executedTools = 0;
+
     public AgentNativeTools(String userId, AgentMapper agentMapper, AgentMusicTool agentMusicTool) {
+        this(userId, agentMapper, agentMusicTool, null, null);
+    }
+
+    public AgentNativeTools(String userId, AgentMapper agentMapper, AgentMusicTool agentMusicTool,
+                            Map<String, Object> initialContext, Consumer<String> progress) {
         this.userId = userId;
         this.agentMapper = agentMapper;
         this.agentMusicTool = agentMusicTool;
+        this.progress = progress;
+        // 跨轮次上下文：上一轮查过的歌 / 操作过的收藏夹（「把刚才那些歌加到 xx 收藏夹」靠它）
+        if (initialContext != null) {
+            Object ids = initialContext.get("last_music_ids");
+            if (ids instanceof List<?> list) {
+                for (Object id : list) {
+                    if (id instanceof Number) {
+                        lastMusicIds.add(((Number) id).longValue());
+                    } else if (id != null) {
+                        try {
+                            lastMusicIds.add(Long.parseLong(String.valueOf(id)));
+                        } catch (NumberFormatException ignore) {
+                            // 忽略脏数据
+                        }
+                    }
+                }
+            }
+            Object favorite = initialContext.get("last_favorite_name");
+            if (favorite != null && !String.valueOf(favorite).trim().isEmpty()) {
+                lastFavoriteName = String.valueOf(favorite).trim();
+            }
+        }
+    }
+
+    /** 本轮实际执行过的工具次数 */
+    public int getExecutedToolCount() {
+        return executedTools;
+    }
+
+    /** 上一轮/本轮最后的歌曲 id（写回 MongoDB 用） */
+    public List<Long> getLastMusicIds() {
+        return new ArrayList<>(lastMusicIds);
+    }
+
+    /** 上一轮/本轮最后的收藏夹名（写回 MongoDB 用） */
+    public String getFavoriteName() {
+        return lastFavoriteName;
+    }
+
+    private void emit(String message) {
+        if (progress != null && message != null && !message.isEmpty()) {
+            try {
+                progress.accept(message);
+            } catch (Exception e) {
+                log.warn("[agent-native] 进度输出失败: {}", e.getMessage());
+            }
+        }
+    }
+
+    private static String clip(String text, int max) {
+        if (text == null) {
+            return "";
+        }
+        return text.length() <= max ? text : text.substring(0, max) + "…";
     }
 
     // ==================== 查询 ====================
@@ -59,6 +124,7 @@ public class AgentNativeTools {
             @ToolParam(description = "关键词：歌曲名 / 歌手名 / 专辑名 / 标签 / 分类名，例如 周杰伦、DJ、摇滚") String keyword,
             @ToolParam(description = "最多返回几首（默认 10，最大 20）", required = false) Integer limit
     ) {
+        emit("正在调用工具：queryMusic（关键词 " + keyword + "）\n");
         try {
             if (keyword == null || keyword.trim().isEmpty()) {
                 return "请告诉我要查询的关键词。";
@@ -66,10 +132,14 @@ public class AgentNativeTools {
             int lim = (limit == null || limit < 1) ? 10 : Math.min(limit, 20);
             List<Map<String, Object>> rows = agentMapper.searchMusicByKeyword(keyword.trim(), lim);
             rememberMusic(rows);
+            executedTools++;
             log.info("[agent-native] queryMusic(keyword={}, limit={}) -> {} 首", keyword, lim, rows == null ? 0 : rows.size());
-            return summary(rows);
+            String result = summary(rows);
+            emit("· queryMusic → " + clip(result, 200) + "\n");
+            return result;
         } catch (Exception e) {
             log.error("[agent-native] queryMusic 失败", e);
+            emit("· queryMusic → 失败：" + e.getMessage() + "\n");
             return "查询歌曲失败：" + e.getMessage();
         }
     }
@@ -176,15 +246,20 @@ public class AgentNativeTools {
 
     /** 委托给 AgentMusicTool 执行（同一份实现，话术与幂等判重一致） */
     private String delegate(String toolName, Map<String, Object> params) {
+        emit("正在调用工具：" + toolName + "\n");
         try {
             String reply = agentMusicTool.execute(userId, toolName, params);
+            executedTools++;
             if (reply == null) {
+                emit("· " + toolName + " → 操作没有成功\n");
                 return "抱歉，操作没有成功。";
             }
             log.info("[agent-native] {} params={} -> {}", toolName, params, reply);
+            emit("· " + toolName + " → " + clip(reply, 200) + "\n");
             return reply;
         } catch (Exception e) {
             log.error("[agent-native] {} 执行失败", toolName, e);
+            emit("· " + toolName + " → 执行失败：" + e.getMessage() + "\n");
             return "抱歉，操作没有成功：" + e.getMessage();
         }
     }

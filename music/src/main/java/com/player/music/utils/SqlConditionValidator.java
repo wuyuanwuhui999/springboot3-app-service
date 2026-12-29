@@ -16,16 +16,47 @@ public final class SqlConditionValidator {
     /** sql_condition 长度上限 */
     private static final int MAX_CONDITION_LENGTH = 2000;
 
-    /** 允许出现的表 */
+    /** 允许出现的表（严格白名单，不再放行 music* 前缀） */
     private static final List<String> ALLOWED_TABLES = List.of(
             "music", "music_like", "music_favorite_list", "music_favorite_directory",
-            "music_category", "music_category_relation");
+            "music_category", "music_category_relation", "music_record",
+            "music_play_stat", "music_user_play_stat",
+            "music_category_play_stat", "music_user_category_play_stat");
 
-    /** 禁止出现的关键字（只允许只读查询） */
+    /**
+     * 禁止出现的关键字（只允许只读查询）。
+     * <p>
+     * 注意：按「整词」匹配（\b 边界），且会先去掉字符串字面量再检查：
+     * <ul>
+     *   <li>create_time / update_time / is_deleted 这类列名不会被误伤（create 后面是 _ 不算词边界）</li>
+     *   <li>LIKE '%Call Me%' 这种字面量里的单词也不会被误伤</li>
+     *   <li>UNION 整词一律禁止（之前只禁 "union select"，union all select 能绕过）</li>
+     * </ul>
+     */
     private static final List<String> FORBIDDEN_KEYWORDS = List.of(
-            "insert", "update", "delete", "drop", "truncate", "alter", "create", "replace",
-            "grant", "revoke", "load_file", "outfile", "information_schema", "sleep(", "benchmark(",
-            "procedure", "call ", "union select");
+            "insert", "update", "delete", "drop", "truncate", "alter", "create", "replace", "rename",
+            "grant", "revoke", "load_file", "outfile", "dumpfile", "information_schema",
+            "procedure", "call", "handler", "union", "into", "lock", "set", "use", "show", "do",
+            "sleep", "benchmark");
+
+    private static final List<Pattern> FORBIDDEN_KEYWORD_PATTERNS = FORBIDDEN_KEYWORDS.stream()
+            .map(k -> Pattern.compile("\\b" + Pattern.quote(k) + "\\b", Pattern.CASE_INSENSITIVE))
+            .toList();
+
+    /** 字符串字面量（做关键字检查前先剥掉） */
+    private static final Pattern STRING_LITERAL_PATTERN = Pattern.compile("'[^']*'|\"[^\"]*\"");
+
+    /** 系统库访问 */
+    private static final Pattern SCHEMA_PATTERN = Pattern.compile(
+            "\\b(information_schema|performance_schema|mysql|sys)\\s*\\.", Pattern.CASE_INSENSITIVE);
+
+    /** INTO OUTFILE / DUMPFILE */
+    private static final Pattern OUTFILE_PATTERN = Pattern.compile(
+            "\\binto\\s+(outfile|dumpfile)\\b", Pattern.CASE_INSENSITIVE);
+
+    /** 系统函数 / 变量（时间盲注等） */
+    private static final Pattern FUNCTION_PATTERN = Pattern.compile(
+            "@@|\\b(user|version|database|schema|load_file)\\s*\\(", Pattern.CASE_INSENSITIVE);
 
     private static final Pattern TABLE_PATTERN =
             Pattern.compile("\\b(?:from|join)\\s+([A-Za-z_][A-Za-z0-9_]*)", Pattern.CASE_INSENSITIVE);
@@ -59,16 +90,28 @@ public final class SqlConditionValidator {
         }
 
         String lowered = probe.toLowerCase(Locale.ROOT);
-        for (String keyword : FORBIDDEN_KEYWORDS) {
-            if (lowered.contains(keyword)) {
-                return "查询条件里不允许出现 " + keyword.toUpperCase(Locale.ROOT) + " 等写操作/危险函数";
+        // 先剥掉字符串字面量（LIKE '%Call Me%' 这类内容不是 SQL 关键字），再做整词检查
+        String bare = STRING_LITERAL_PATTERN.matcher(lowered).replaceAll("''");
+        for (int i = 0; i < FORBIDDEN_KEYWORDS.size(); i++) {
+            if (FORBIDDEN_KEYWORD_PATTERNS.get(i).matcher(bare).find()) {
+                return "查询条件里不允许出现 "
+                        + FORBIDDEN_KEYWORDS.get(i).toUpperCase(Locale.ROOT) + " 等写操作/危险函数";
             }
+        }
+        if (SCHEMA_PATTERN.matcher(bare).find()) {
+            return "查询条件里不允许出现系统库";
+        }
+        if (OUTFILE_PATTERN.matcher(bare).find()) {
+            return "查询条件里不允许出现 INTO OUTFILE";
+        }
+        if (FUNCTION_PATTERN.matcher(bare).find()) {
+            return "查询条件里不允许出现系统函数";
         }
 
         Matcher matcher = TABLE_PATTERN.matcher(lowered);
         while (matcher.find()) {
             String table = matcher.group(1);
-            if (!ALLOWED_TABLES.contains(table) && !table.startsWith("music")) {
+            if (!ALLOWED_TABLES.contains(table)) {
                 return "查询条件里不允许访问表 " + table;
             }
         }

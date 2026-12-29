@@ -88,7 +88,7 @@
 
 | 端 | 实现 | 说明 |
 |----|------|------|
-| FastAPI | langgraph ReAct：`agent/graph/react_agent.py`（`bind_tools` + `ToolNode` + `StateGraph`） | 图：`agent → tools → agent …` 直到模型不再发 tool_calls；步数上限 `MAX_TOOL_STEPS = 5`，达到后不再绑工具强制收尾；**模型不支持 tool calling 或图执行异常时自动回落到旧的「两阶段判定」路径** |
+| FastAPI | langgraph ReAct：`agent/graph/react_agent.py`（`bind_tools` + `ToolNode` + `StateGraph`，依赖 `requirements.txt` 里的 `langgraph==1.2.11`） | 图：`agent → tools → agent …` 直到模型不再发 tool_calls；步数上限 `MAX_TOOL_STEPS = 5`，达到后不再绑工具强制收尾；**模型不支持 tool calling 或图执行异常时自动回落到旧的「两阶段判定」路径** |
 | Spring | Spring AI 原生 tool calling：`AgentNativeTools`（`@Tool` 方法）+ `AgentUtils.handleToolIntent` 里 `chatClient.prompt().tools(tools)` | `ChatModel` 内部自动循环（模型 → 执行 tool_calls → 结果回填模型 …）直到模型不再调用工具；1.1.x 没有内置步数上限，靠提示词（最多 5 步）约束 |
 
 > 模型要求：必须是支持 tool calling 的模型（`chat_model` 表里如 `qwen3.5:9b` / `qwen3.8:27b` / `llama3.1:8b` / `deepseek-v4-flash` / `qwen-plus`）。
@@ -145,6 +145,67 @@
 回答：已创建收藏夹「dj」→ 查询到 10 首 → 已全部加入收藏夹
 末尾自动追加 <music>[...]</music>（服务端按最后一次查询结果确定性生成，最多 10 首）
 ```
+
+### 流式反馈（工具调用过程可见）
+
+多步工具调用执行时，响应流先返回**进度文本**，再返回**最终回答**（前端按普通流式文本展示即可）：
+
+```
+正在调用工具：createFavoriteDirectory
+· createFavoriteDirectory → 已为你创建收藏夹「dj」。
+正在调用工具：queryMusic
+· queryMusic → 找到 10 首歌：周杰伦《稻香》、… 等 10 首
+正在调用工具：addMusicToFavorite
+· addMusicToFavorite → 已把 10 首 添加到收藏夹「dj」（新增 10 首）
+最终回答：已创建收藏夹「dj」→ 查询到 10 首 → 已全部加入收藏夹
+<music>[...]</music>
+```
+
+- 进度行格式固定：`正在调用工具：<工具名>`、`· <工具名> → <结果摘要（≤200 字）>`
+- 进度行**不属于最终回答**：不写入会话历史（MongoDB 会话记忆、MySQL `chat_history` 里保存的都是纯最终回答；
+  FastAPI 只保存最终回答，Spring 在落库前按前缀把进度行过滤掉）
+- `[completed]` 仍然只在整个响应（最终回答）结束时发送一次
+
+### 跨轮次工具上下文（「刚才那些歌」跨轮次也能用）
+
+一次请求内的工具上下文（`lastMusicIds` / `lastFavoriteName`）在本轮结束时**持久化到 MongoDB**，
+下一轮同一 `user_id + chatId` 的请求开始时自动恢复：
+
+| 端 | 文档 _id | 字段 |
+|----|----------|------|
+| FastAPI / Spring（一致） | `agent_context:{user_id}:{chat_id}` | `last_music_ids`、`last_favorite_name`、`update_time`（复用 `chat_memory` 集合的 180 天 TTL） |
+
+因此「帮我查一下周杰伦的歌」→（下一轮）「把这些歌加到 xx 收藏夹」可以跨轮次工作，模型不用复述 id。
+
+### 异常与回落规则（避免重复执行）
+
+| 场景 | FastAPI | Spring |
+|------|---------|--------|
+| 模型不支持 tool calling / 尚未执行任何工具就异常 | 回落到旧的「两阶段判定」路径 | 不回落旧路径，返回统一提示 |
+| **已执行过工具**后中途异常 | **不再回落**（否则创建/添加等写操作会被重复执行一遍），回复「抱歉，本次操作处理过程中出现异常，已经执行的部分可能已生效，请先刷新确认后再重试。」 | 返回同一句提示 |
+| 与音乐无关 | 不调用工具，回复「只能回答与音乐相关的问题…」 | 同左 |
+
+### SQL 条件校验规则（`searchMusicBySqlCondition` / 智能搜索共用）
+
+FastAPI `common/services/llm_service.py` 的 `validate_sql_condition` 与 Spring `music/utils/SqlConditionValidator.validate` 规则一致：
+
+- 关键字按**整词**匹配（`\b` 边界），且先剥离单/双引号字符串字面量 →
+  `mc.create_time >= '2020-01-01'`、`mc.update_time`、`music.is_deleted`、`LIKE '%Call Me%'` 都能通过（不再被 `CREATE/UPDATE` 误伤）
+- 禁止词：`insert / update / delete / drop / truncate / alter / create / replace / rename / grant / revoke / load_file / outfile / dumpfile / information_schema / procedure / call / handler / union / into / lock / set / use / show / do / sleep / benchmark`
+- **`UNION` 整词一律禁止**（旧实现只拦 `union select`，`union all select` 可绕过 → 已修）
+- 禁止分号（多语句）、`--` / `/*` / `#` 注释、`@@`、`user() / version() / database() / schema() / load_file()` 等系统函数、`xxx.` 系统库访问
+- `FROM` / `JOIN` 后的表名必须在**严格白名单**内：`music`、`music_like`、`music_favorite_list`、`music_favorite_directory`、`music_category`、`music_category_relation`、`music_record`、`music_play_stat`、`music_user_play_stat`、`music_category_play_stat`、`music_user_category_play_stat`
+  （旧实现放行任意 `music*` 前缀表，现在严格按名单）
+- 条件长度 ≤ 2000 字符
+
+### LLM 观测日志（ReAct 路径）
+
+- FastAPI（`agent/graph/react_agent.py` → `agent/services/llm_logger.py`）：每一步打印
+  `▶ [AgentLLM] 调用大模型  stage=react_agent.agent_node`（参数 `step / tools_bound / 工具清单` + 完整 messages）、
+  `◀ [AgentLLM] 模型返回  stage=react_agent.agent_node`（含 `tool_calls`、token 用量、耗时），
+  以及每个工具结果 `[agent-react] 工具结果 <工具名>: <摘要>`
+- Spring（`AgentUtils.handleToolIntent` + `AgentNativeTools`）：打印 `进入工具调用阶段… prompt / 上一轮上下文`、
+  `原生工具调用结束（<耗时>ms，实际执行工具 N 次）`、每个工具 `正在调用工具：xxx` / `· xxx → 结果`
 
 ## 涉及的表结构
 
