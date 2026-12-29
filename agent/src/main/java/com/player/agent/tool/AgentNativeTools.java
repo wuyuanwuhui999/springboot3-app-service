@@ -175,7 +175,10 @@ public class AgentNativeTools {
             executedTools++;
             log.info("[agent-native] queryMusic(keyword={}, limit={}) -> {} 首", keyword, lim, rows == null ? 0 : rows.size());
             String result = summary(rows);
-            emit("· queryMusic → " + clip(result, 200) + "\n");
+            // 进度行只显示「找到 N 首歌」：歌曲清单由前端把 <music> 标签渲染成表格，避免重复
+            emit("· queryMusic → " + (rows == null || rows.isEmpty()
+                    ? "没有找到符合条件的歌曲"
+                    : "找到 " + rows.size() + " 首歌（歌曲清单见下方表格）") + "\n");
             return result;
         } catch (Exception e) {
             log.error("[agent-native] queryMusic 失败", e);

@@ -54,6 +54,8 @@
 ```
 
 - 位置：回答文本之后（位于结束标记 `[completed]` 之前）
+- **展示方式（前端）**：前端解析 `<music>` 标签里的 JSON 数组，**渲染成表格**（列：序号 / 歌曲名称 / 歌手），点击表格某一行播放该歌曲；
+  `<music>` 标签内容（JSON 字段）保持不变；因此**模型正文不再逐条罗列歌曲清单**，只做 1~2 句总结，所有查询 music 表的结果都走这个表格展示
 - 查询 SQL 对**下划线字段统一起驼峰别名**（如 `song_name AS songName`、`play_url AS playUrl`），因此查询结果与标签里的字段本身就是驼峰写法
 - 字段为 **camelCase**，与音乐模块接口（getMusicList 等）返回的音乐对象保持一致，前端可复用同一个类型：
   | 字段 | 说明 |
@@ -192,11 +194,11 @@
 正在调用工具：createFavoriteDirectory
 · createFavoriteDirectory → 已为你创建收藏夹「dj」。
 正在调用工具：queryMusic
-· queryMusic → 找到 10 首歌：周杰伦《稻香》、… 等 10 首
+· queryMusic → 找到 10 首歌（歌曲清单见下方表格）
 正在调用工具：addMusicToFavorite
 · addMusicToFavorite → 已把 10 首 添加到收藏夹「dj」（新增 10 首）
 最终回答：已创建收藏夹「dj」→ 查询到 10 首 → 已全部加入收藏夹
-<music>[...]</music>
+<music>[...]</music>（前端渲染成表格：序号 / 歌曲名称 / 歌手）
 ```
 
 - 进度行格式固定：`正在调用工具：<工具名>`、`· <工具名> → <结果摘要（≤200 字）>`
