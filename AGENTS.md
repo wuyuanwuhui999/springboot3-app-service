@@ -36,7 +36,6 @@
 3. **鉴权与身份透传**：
    - 网关 `JwtAuthFilter` 读取请求头 `Authorization: Bearer <token>`，用 JWT 解析出 `userId`，放入请求头 `X-User-Id` 后透传给下游业务模块。
    - **业务模块禁止再次做 JWT 校验**，统一通过 `@RequestHeader("X-User-Id") String userId` 获取当前登录人。
-   - WebSocket 连接：token 通过查询参数 `?token=...`（或 Sec-WebSocket-Protocol 头 / Authorization 头）传递，网关解析后把 `X-User-Id` 放入查询参数与请求头。
 4. **鉴权白名单**（无需 token）：
    - `POST /service/user/register`
    - `POST /service/user/login`
