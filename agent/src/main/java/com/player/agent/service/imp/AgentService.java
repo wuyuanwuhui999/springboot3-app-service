@@ -17,7 +17,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
-import java.util.function.Consumer;
 
 @Slf4j
 @Service
@@ -47,14 +46,6 @@ public class AgentService implements IAgentService {
 
     @Override
     public Flux<String> chat(String userId, AgentParamsEntity agentParamsEntity) {
-        return chatWithWebSocketHandling(userId, agentParamsEntity, responsePart -> {
-            // HTTP 流式：分片直接由 Spring MVC 写给客户端，无需额外处理
-        });
-    }
-
-    @Override
-    public Flux<String> chatWithWebSocketHandling(String userId, AgentParamsEntity agentParamsEntity,
-                                                  Consumer<String> responseHandler) {
         agentParamsEntity.setUserId(userId);
 
         // 会话记忆：ChatClient 内部挂 MessageChatMemoryAdvisor（MongoDB 存储）
@@ -86,10 +77,6 @@ public class AgentService implements IAgentService {
                     if (!progressLine) {
                         responseCollector.append(responsePart);
                         chatEntity.setContent(responseCollector.toString());
-                    }
-                    // 分片回调（WebSocket 推送；HTTP 为空实现）
-                    if (responseHandler != null) {
-                        responseHandler.accept(responsePart);
                     }
                 })
                 .doOnComplete(() -> {

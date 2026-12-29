@@ -129,13 +129,6 @@ spring:
           filters:
             - StripPrefix=0
 
-        - id: agent_websocket
-          uri: lb://agent-service
-          predicates:
-            - Path=/service/agent/ws/**
-          filters:
-            - StripPrefix=0
-
         - id: agent
           uri: lb://agent-service
           predicates:

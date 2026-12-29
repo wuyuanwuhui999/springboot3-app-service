@@ -21,7 +21,6 @@ URL 格式 `/service/{模块名}/**`，按前缀路由到 Nacos 中的 `{模块�
 | /service/chat/** | chat-service | |
 | /service/tenant/** | tenant-service | |
 | /service/prompt/** | prompt-service | |
-| /service/agent/ws/** | agent-service | WebSocket |
 | /service/agent/** | agent-service | |
 | /service/company/** | company-service | |
 

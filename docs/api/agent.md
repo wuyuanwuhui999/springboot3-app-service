@@ -4,11 +4,11 @@
 
 ## 概述
 
-智能体模块：AI 智能体对话（HTTP 流式 / WebSocket 流式）+ 聊天历史查询。
+智能体模块：AI 智能体对话（**HTTP 流式，唯一对话入口；WebSocket 接口已移除**）+ 聊天历史查询。
 
 ## 鉴权
 
-均需 token（WebSocket 通过 `?token=` 参数，HTTP 通过 `Authorization` 头，网关注入 `X-User-Id`）。
+均需 token（HTTP 通过 `Authorization` 头，网关解析后注入 `X-User-Id`）。
 
 ## 接口总览
 
@@ -16,13 +16,12 @@
 |------|------|------|------|
 | POST | /service/agent/chat | 智能体对话（HTTP 流式） | 需 |
 | GET | /service/agent/getChatHistory | 分页聊天历史 | 需 |
-| WS | /service/agent/ws/chat | WebSocket 智能体对话 | 需（token 参数） |
 
 ## 接口详情
 
 ### 1. HTTP 流式智能体对话
 - 接口：`POST /service/agent/chat`（`produces = text/html;charset=utf-8`，返回 `Flux<String>` 流式）
-- 作用：HTTP 流式方式与智能体对话；**入参与 WebSocket 接口的消息完全一致**（prompt、chatId、modelId、showThink、type、language），只是用户身份从握手头/查询参数改为网关透传的 `X-User-Id` 头；与 WebSocket 共用 `IAgentService.chatWithWebSocketHandling` 同一套逻辑（MongoDB 会话记忆 + MySQL chat_history 双写）
+- 作用：与智能体对话（**唯一对话入口**）；入参 prompt、chatId、modelId、showThink、type、language，用户身份由网关透传 `X-User-Id` 头（MongoDB 会话记忆 + MySQL chat_history 双写）
 - 入参：`X-User-Id`（Header）+ Body（AgentParamsEntity：`prompt`、`chatId`、`modelId`、`showThink`、`type`、`language`）
 - 出参：流式文本（非 ResultEntity）
 - 出参示例：
@@ -44,14 +43,6 @@
 }
 ```
 
-### 3. WebSocket 智能体对话
-- 接口：`WS /service/agent/ws/chat`
-- 作用：WebSocket 方式智能体对话（流式）
-- 入参：`?token=<token>`（查询参数，网关注入 `X-User-Id`）；消息体通过 send 发送（JSON：prompt、chatId、modelId、showThink、type、language）
-- 出参：流式文本消息，结束时发送 `[DONE]` 结束标记
-- 出参示例：
-（流式文本，非 ResultEntity）示例输出：`你好！我是 AI 助手。`
-
 ## <music> 标签（音乐列表数据）
 
 智能体识别到音乐查询意图、并执行 SQL 查询之后，会把**查询结果**以 JSON 列表形式追加在回答末尾，供前端解析后生成音乐列表：
@@ -62,7 +53,7 @@
 <music>[{"id":1791,"songName":"笑傲江湖","authorName":"周杰伦","albumName":"中国新歌声","cover":"/static/music/images/x.jpg","playUrl":"http://.../x.mp3","label":"流行,经典"},{"id":1792,...}]</music>
 ```
 
-- 位置：回答文本之后（HTTP 流式响应里位于结束标记 `[completed]` 之前；WebSocket 同样是最后一段）
+- 位置：回答文本之后（位于结束标记 `[completed]` 之前）
 - 查询 SQL 对**下划线字段统一起驼峰别名**（如 `song_name AS songName`、`play_url AS playUrl`），因此查询结果与标签里的字段本身就是驼峰写法
 - 字段为 **camelCase**，与音乐模块接口（getMusicList 等）返回的音乐对象保持一致，前端可复用同一个类型：
   | 字段 | 说明 |
@@ -104,6 +95,10 @@
 | deleteFavoriteDirectory | 删除收藏夹（连同其中歌曲一起删除） | `name` |
 | renameFavoriteDirectory | 重命名收藏夹 | `oldName`、`newName` |
 | shareMusicToCircle | 把歌曲分享到音乐圈 | `songName` / `authorName` / `musicIds`（可省略）、`content`（可选）、`permission`（可选，默认 1） |
+| queryVipPackages | 查询上架会员套餐（名称 / 现价 / 原价 / 有效天数 / 权益） | 无 | 复用 pay 模块 `getVipPackageList` |
+| getUserVipInfo | 查询当前用户会员状态（是否会员 / 到期时间 / 最近套餐） | 无 | 复用 pay 模块 `getUserVipInfo` |
+| createVipOrder | 购买套餐下单；**`confirmed=false` 只返回确认话术、不下单**，用户确认后 `confirmed=true` 才真正下单 | `packageId` / `packageName`（二选一）、`confirmed`（默认 false） | 复用 pay 模块 `createVipOrder` |
+| payVipOrder | 支付订单（mock）；**`confirmed=false` 只返回支付确认话术**，用户确认后 `confirmed=true` 才真正支付 | `orderNo`（可省略，用刚创建的订单）、`confirmed`（默认 false） | 复用 pay 模块 `payVipOrder` |
 
 说明：
 
@@ -120,9 +115,52 @@
 |--------|------|------|
 | `lastMusicIds` | 上一步 `queryMusic` / `searchMusicBySqlCondition` 的结果 | `addMusicToFavorite` / `shareMusicToCircle` 省略 `musicIds` 时自动使用 |
 | `lastFavoriteName` | 上一步 `createFavoriteDirectory` / `renameFavoriteDirectory` 的名字 | `addMusicToFavorite` 省略 `favoriteName` 时自动使用 |
+| `pendingVipOrder` | `createVipOrder(confirmed=false)` 写入 | 待确认的下单（5 分钟内有效；`confirmed=true` 时校验） |
+| `pendingVipPay` | `payVipOrder(confirmed=false)` 写入 | 待确认的支付（5 分钟内有效；`confirmed=true` 时校验） |
+| `lastVipOrder` | `createVipOrder(confirmed=true)` 成功后写入 | 刚创建的订单（`payVipOrder` 省略 `orderNo` 时使用） |
 
 - 例：先 `queryMusic("dj")`，再 `addMusicToFavorite()`（**参数全省略**）→ 把刚查到的歌加进刚创建的收藏夹；
 - 用户明确指名歌曲 / 歌手 / 收藏夹时，模型照原话传参，不依赖上下文。
+
+### 会员套餐 / 购买（下单与支付都要两次确认）
+
+会员工具复用 pay 模块（FastAPI 直接 import `PayService`；Spring 用 `PayFeignClient` 调 `pay-service`），价格/天数/订单号/到期时间以服务端返回为准，模型不能传金额。
+
+**流程（以「帮我买季度套餐」为例）**：
+
+```
+用户：帮我买季度套餐
+ → queryVipPackages（拿 id/价格/天数）+ getUserVipInfo（算续费后到期时间）
+ → createVipOrder(packageName="季度套餐", confirmed=false)   ← 只写「待确认」上下文，不下单
+ → 回复：确认购买「季度套餐」吗？价格 40.00 元（原价 54.00 元），有效期 90 天；
+        你当前会员到期时间 2027-01-13 22:19:58，购买后到期时间 2027-04-13 22:19:58（续费叠加）。
+        回复「确认」我就为你下单；回复「取消」则不购买。
+
+用户：确认
+ → createVipOrder(confirmed=true)   ← 服务端校验「待确认记录未过期 + 套餐一致 + 没有其它待支付订单」→ 真正下单
+ → 回复：已为你下单：订单号 VIP...，套餐「季度套餐」，金额 40.00 元，状态：待支付。
+        需要现在支付吗？
+
+用户：现在支付
+ → payVipOrder(confirmed=false)     ← 只返回支付确认话术
+ → 回复：确认支付订单 VIP... 吗？（套餐 / 金额）
+
+用户：确认支付
+ → payVipOrder(confirmed=true)      ← 校验「待确认支付记录未过期 + 订单号一致」→ mock 支付
+ → 回复：支付成功！会员已开通/续费，当前到期时间：2027-04-13 ...。
+```
+
+**服务端硬约束（防止模型凭空下单 / 重复下单）**：
+
+- `createVipOrder(confirmed=false)` 只把 `pending_vip_order`（packageId / packageName / price / durationDays / ts）写进上下文，**不落单**；
+- `createVipOrder(confirmed=true)` 必须校验：上下文里有 `pending_vip_order`、5 分钟内（`VIP_CONFIRM_TTL_SECONDS = 300`）、packageId 与本次请求一致；
+  任一不满足直接拒绝（"还没有向用户确认过购买…" / "这次确认已经超过 5 分钟失效了…" / "用户确认的套餐与本次请求不一致…"）；
+- 下单前还有两条业务校验：**永久会员**不下单（提示无需购买）；**已存在待支付订单**（`vip_order.pay_status=0`）时不再下新单，提示先去支付；
+- `payVipOrder` 同理：`confirmed=false` 只写 `pending_vip_pay`（orderNo / ts），`confirmed=true` 校验未过期 + 订单号一致后才调 pay 支付；
+- 套餐名称模糊匹配：精确同名 1 个 → 直接用；命中多个 → 返回候选列表让模型先问用户；命中 0 个 → 返回可选项；
+- 用户说「取消 / 不买了 / 算了」→ prompt 要求不下单（上下文里的待确认记录 5 分钟后自动失效）；
+- 用户确认购买后，回复里会引导「是否需要现在支付」；只下单未支付时提醒「订单待支付，可在会员中心支付」。
+
 
 ### 与旧的「两阶段判定」的关系
 

@@ -141,5 +141,13 @@
         ORDER BY is_hot DESC, id ASC
         LIMIT #{limit}
     </select>
+    <!-- 待支付会员订单（会员工具 createVipOrder 用：已有待支付订单时不再重复下单） -->
+    <select id="selectPendingVipOrder" resultType="java.util.Map">
+        SELECT order_no AS orderNo, package_name AS packageName, price
+        FROM vip_order
+        WHERE user_id = #{userId} AND pay_status = 0
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
 
 </mapper>

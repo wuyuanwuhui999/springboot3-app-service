@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit;
  * 文档 {@code _id} = conversationId，{@code messages} = 消息 JSON 数组，
  * {@code update_time} 字段上建 TTL 索引实现 180 天过期。
  * <p>
- * 完整聊天记录仍由 {@code AgentWebSocketHandler} 写入 MySQL 的 chat_history 表（保留双写）。
+ * 完整聊天记录仍由 {@code AgentService} 写入 MySQL 的 chat_history 表（保留双写）。
  */
 @Slf4j
 @Component
@@ -155,6 +155,13 @@ public class MongoChatMemory implements ChatMemory {
             if (favorite != null) {
                 result.put("last_favorite_name", favorite);
             }
+            // 会员购买：待确认的下单/支付、刚创建的订单（跨轮次确认用）
+            for (String key : List.of("pending_vip_order", "pending_vip_pay", "last_vip_order")) {
+                Object value = doc.get(key);
+                if (value != null) {
+                    result.put(key, value);
+                }
+            }
             log.debug("已读取 ReAct 工具上下文 - 会话: {}, 歌曲数: {}", toolContextId(userId, chatId),
                     ((List<?>) result.getOrDefault("last_music_ids", List.of())).size());
         } catch (Exception e) {
@@ -163,21 +170,29 @@ public class MongoChatMemory implements ChatMemory {
         return result;
     }
 
-    /** 保存本轮结束后的工具上下文（upsert） */
-    public void saveToolContext(String userId, String chatId, List<Long> lastMusicIds, String lastFavoriteName) {
+    /**
+     * 保存本轮结束后的工具上下文（upsert）。
+     *
+     * <p>context 字段与 FastAPI 侧 {@code agent_context:{userId}:{chatId}} 文档一致：
+     * last_music_ids / last_favorite_name / pending_vip_order / pending_vip_pay / last_vip_order。
+     */
+    public void saveToolContext(String userId, String chatId, Map<String, Object> context) {
         if (userId == null || chatId == null) {
             return;
         }
+        Map<String, Object> ctx = context == null ? Map.of() : context;
         try {
             Update update = new Update()
                     .set("user_id", userId)
                     .set("chat_id", chatId)
-                    .set("last_music_ids", lastMusicIds == null ? List.of() : lastMusicIds)
-                    .set("last_favorite_name", lastFavoriteName)
+                    .set("last_music_ids", ctx.get("last_music_ids") == null ? List.of() : ctx.get("last_music_ids"))
+                    .set("last_favorite_name", ctx.get("last_favorite_name"))
+                    .set("pending_vip_order", ctx.get("pending_vip_order"))
+                    .set("pending_vip_pay", ctx.get("pending_vip_pay"))
+                    .set("last_vip_order", ctx.get("last_vip_order"))
                     .set("update_time", new Date());
             mongoTemplate.upsert(new Query(Criteria.where("_id").is(toolContextId(userId, chatId))), update, COLLECTION);
-            log.debug("已保存 ReAct 工具上下文 - 会话: {}, 歌曲数: {}", toolContextId(userId, chatId),
-                    lastMusicIds == null ? 0 : lastMusicIds.size());
+            log.debug("已保存 ReAct 工具上下文 - 会话: {}, 字段: {}", toolContextId(userId, chatId), ctx.keySet());
         } catch (Exception e) {
             log.warn("保存 ReAct 工具上下文失败 - 会话: {}", toolContextId(userId, chatId), e);
         }

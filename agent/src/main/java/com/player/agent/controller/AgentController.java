@@ -16,8 +16,8 @@ public class AgentController {
 
     /**
      * Agent 对话（HTTP 流式）
-     * 入参与 WebSocket 接口 /service/agent/ws/chat 的消息一致：prompt / chatId / modelId / showThink / type / language；
-     * 用户身份由网关解析 token 后通过 X-User-Id 透传（WebSocket 是握手头/查询参数）。
+     * 唯一对话入口（WebSocket 接口已移除）：入参 prompt / chatId / modelId / showThink / type / language；
+     * 用户身份由网关解析 token 后通过 X-User-Id 透传。
      */
     @PostMapping(value = "/chat", produces = "text/html;charset=utf-8")
     public Flux<String> chat(

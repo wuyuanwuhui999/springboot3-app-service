@@ -69,6 +69,9 @@ public interface AgentMapper {
     /** 当前用户是否是有效会员（user_vip：is_forever=1 或 expire_time &gt; now()）返回 1/0 */
     int isVipUser(@Param("userId") String userId);
 
+    /** 用户是否已有待支付会员订单（vip_order.pay_status = 0）：有则返回 orderNo/packageName/price，没有返回 null */
+    Map<String, Object> selectPendingVipOrder(@Param("userId") String userId);
+
     /** 发音乐圈（写 circle 表，type=MUSIC，relation_id = music.id） */
     int insertCircle(@Param("content") String content,
                      @Param("relationId") Long relationId,

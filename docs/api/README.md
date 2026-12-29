@@ -115,7 +115,6 @@
 |------|------|------|
 | POST | /service/agent/chat | HTTP 流式对话 |
 | GET | /service/agent/getChatHistory | 分页聊天历史 |
-| WS | /service/agent/ws/chat | WebSocket 聊天 |
 
 ### circle（朋友圈）
 | 方法 | 接口 | 作用 |

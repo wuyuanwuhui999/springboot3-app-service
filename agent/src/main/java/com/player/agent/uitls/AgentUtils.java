@@ -8,6 +8,7 @@ import com.player.agent.constants.SystemtConstants;
 import com.player.agent.entity.AgentParamsEntity;
 import com.player.agent.mapper.AgentMapper;
 import com.player.agent.tool.AgentMusicTool;
+import com.player.agent.client.PayFeignClient;
 import com.player.agent.tool.AgentNativeTools;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
@@ -35,6 +36,7 @@ public class AgentUtils {
     private static AgentMapper agentMapper;
     private static AgentMusicTool agentMusicTool;
     private static MongoChatMemory mongoChatMemory;
+    private static PayFeignClient payFeignClient;
     private static final ObjectMapper objectMapper = new ObjectMapper();
 
     @Autowired
@@ -50,6 +52,11 @@ public class AgentUtils {
     @Autowired
     public void setMongoChatMemory(MongoChatMemory mongoChatMemory) {
         AgentUtils.mongoChatMemory = mongoChatMemory;
+    }
+
+    @Autowired
+    public void setPayFeignClient(PayFeignClient payFeignClient) {
+        AgentUtils.payFeignClient = payFeignClient;
     }
 
     public static Flux<String> processChat(
@@ -355,10 +362,11 @@ public class AgentUtils {
                     : mongoChatMemory.getToolContext(params.getUserId(), params.getChatId());
             log.info("进入工具调用阶段（原生 tool calling，多步自动循环） - 用户: {}, 会话: {}, prompt: {}, 上一轮上下文: {}",
                     params.getUserId(), params.getChatId(), params.getPrompt(), toolContext);
-            log.info("可用工具: queryMusic/createFavoriteDirectory/addMusicToFavorite/deleteFavoriteDirectory/renameFavoriteDirectory/shareMusicToCircle");
+            log.info("可用工具: queryMusic/createFavoriteDirectory/addMusicToFavorite/deleteFavoriteDirectory/renameFavoriteDirectory/shareMusicToCircle"
+                    + "/queryVipPackages/getUserVipInfo/createVipOrder/payVipOrder");
 
-            tools = new AgentNativeTools(params.getUserId(), agentMapper, agentMusicTool, toolContext,
-                    msg -> progress.tryEmitNext(msg));
+            tools = new AgentNativeTools(params.getUserId(), agentMapper, agentMusicTool, payFeignClient,
+                    toolContext, msg -> progress.tryEmitNext(msg));
 
             long started = System.currentTimeMillis();
             // 带上会话记忆：用户说「这首歌」时要能从上一轮的 <music> 标签里拿到歌曲 id
@@ -392,8 +400,7 @@ public class AgentUtils {
         } finally {
             // 上下文回写 MongoDB（即使中途异常，已执行的工具也要保留上下文）
             if (tools != null && mongoChatMemory != null) {
-                mongoChatMemory.saveToolContext(params.getUserId(), params.getChatId(),
-                        tools.getLastMusicIds(), tools.getFavoriteName());
+                mongoChatMemory.saveToolContext(params.getUserId(), params.getChatId(), tools.getContextSnapshot());
             }
         }
     }
