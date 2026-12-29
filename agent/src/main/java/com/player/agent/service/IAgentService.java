@@ -6,7 +6,11 @@ import reactor.core.publisher.Flux;
 
 
 public interface IAgentService {
-    ResultEntity getChatHistory(String userId,int pageNum,int pageSize);
+    /** 会话列表（按 chat_id 分组，每个会话一条，分页；total 为会话数） */
+    ResultEntity getChatSessionList(String userId, int pageNum, int pageSize);
+
+    /** 会话详情（某个 chatId 的多轮对话，按时间正序分页；total 为该会话轮次数） */
+    ResultEntity getChatHistoryDetail(String userId, String chatId, int pageNum, int pageSize);
 
     ResultEntity getModelList();
 

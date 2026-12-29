@@ -15,9 +15,18 @@ import java.util.Map;
 public interface AgentMapper {
     void saveChat(ChatEntity chatEntity);
 
-    List<ChatEntity> getChatHistory(String userId, int start, int limit);
+    /** 会话列表（按 chat_id 分组，每个会话一条：标题 / 最后提问 / 最后对话时间 / 轮次数；只查 tenant_id='music'） */
+    List<Map<String, Object>> getChatSessionList(@Param("userId") String userId, @Param("start") int start, @Param("limit") int limit);
 
-    Long getChatHistoryTotal(String userId);
+    /** 会话总数（按 chat_id 去重，total 是会话数不是消息条数） */
+    Long getChatSessionCount(@Param("userId") String userId);
+
+    /** 某个会话的多轮对话（按时间正序分页） */
+    List<ChatEntity> getChatHistoryDetail(@Param("userId") String userId, @Param("chatId") String chatId,
+                                          @Param("start") int start, @Param("limit") int limit);
+
+    /** 某个会话的轮次数 */
+    Long getChatHistoryDetailTotal(@Param("userId") String userId, @Param("chatId") String chatId);
 
     List<ChatModelEntity> getModelList();
 

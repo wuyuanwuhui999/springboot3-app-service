@@ -5,7 +5,38 @@
         insert into chat_history(user_id,files,chat_id,prompt,content,think_content,response_content,model_id,create_time) VALUES (#{userId},#{files},#{chatId},#{prompt},#{content},#{thinkContent},#{responseContent},#{modelId},now())
     </insert>
 
-    <select id="getChatHistory" resultType="com.player.common.entity.ChatEntity">
+    <!-- 会话列表：按 chat_id 分组，每个会话一条（标题=首条提问 / 最后提问 / 最后对话时间 / 轮次数），只查 tenant_id='music' -->
+    <select id="getChatSessionList" resultType="java.util.Map">
+        WITH session_rank AS (
+            SELECT chat_id,
+                   prompt,
+                   ROW_NUMBER() OVER (PARTITION BY chat_id ORDER BY create_time DESC, id DESC) AS rn_desc,
+                   COUNT(*) OVER (PARTITION BY chat_id) AS turn_count,
+                   FIRST_VALUE(prompt) OVER (PARTITION BY chat_id ORDER BY create_time ASC, id ASC) AS first_prompt,
+                   MAX(create_time) OVER (PARTITION BY chat_id) AS last_time
+            FROM chat_history
+            WHERE user_id = #{userId} AND tenant_id = 'music' AND chat_id IS NOT NULL AND chat_id &lt;&gt; ''
+        )
+        SELECT chat_id AS chatId,
+               first_prompt AS firstPrompt,
+               prompt AS lastPrompt,
+               DATE_FORMAT(last_time, '%Y-%m-%d %H:%i:%s') AS lastTime,
+               turn_count AS turnCount
+        FROM session_rank
+        WHERE rn_desc = 1
+        ORDER BY last_time DESC, chat_id DESC
+        LIMIT #{start}, #{limit}
+    </select>
+
+    <!-- 会话总数（按 chat_id 去重） -->
+    <select id="getChatSessionCount" resultType="Long">
+        SELECT COUNT(DISTINCT chat_id)
+        FROM chat_history
+        WHERE user_id = #{userId} AND tenant_id = 'music' AND chat_id IS NOT NULL AND chat_id &lt;&gt; ''
+    </select>
+
+    <!-- 会话详情：某个 chat_id 下的多轮对话，按时间正序（同一秒内用 id 兜底） -->
+    <select id="getChatHistoryDetail" resultType="com.player.common.entity.ChatEntity">
         SELECT
             id,
             user_id,
@@ -19,17 +50,19 @@
             chat_history
         WHERE
             user_id = #{userId}
+            AND chat_id = #{chatId}
+            AND tenant_id = 'music'
         ORDER BY
-            create_time DESC
-            LIMIT
+            create_time ASC, id ASC
+        LIMIT
             #{start}, #{limit}
     </select>
 
-    <!-- 查询总数 -->
-    <select id="getChatHistoryTotal" resultType="Long">
+    <!-- 某个会话的轮次数 -->
+    <select id="getChatHistoryDetailTotal" resultType="Long">
         SELECT COUNT(*)
         FROM chat_history
-        WHERE user_id = #{userId} order by create_time desc
+        WHERE user_id = #{userId} AND chat_id = #{chatId} AND tenant_id = 'music'
     </select>
 
     <!-- 在ChatMapper.xml中添加 -->

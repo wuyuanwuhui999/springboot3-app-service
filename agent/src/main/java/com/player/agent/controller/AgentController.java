@@ -27,12 +27,30 @@ public class AgentController {
         return agentService.chat(userId, agentParamsEntity);
     }
 
-    @GetMapping("/getChatHistory")
-    public ResultEntity getChatHistory(
+    /**
+     * 会话列表：按 chat_id 分组，每个会话一条（标题 / 最后提问 / 最后对话时间 / 轮次数），按最后对话时间倒序分页；
+     * total 为会话数。只查当前用户 tenant_id='music' 的聊天历史。
+     */
+    @GetMapping("/getChatSessionList")
+    public ResultEntity getChatSessionList(
             @RequestHeader("X-User-Id") String userId,
             @RequestParam("pageNum") int pageNum,
             @RequestParam("pageSize") int pageSize
     ){
-        return agentService.getChatHistory(userId, pageNum, pageSize);
+        return agentService.getChatSessionList(userId, pageNum, pageSize);
+    }
+
+    /**
+     * 会话详情：某个 chatId 下的多轮对话（按时间正序分页，total 为该会话轮次数）。
+     * 只查当前用户 tenant_id='music' 的聊天历史。
+     */
+    @GetMapping("/getChatHistoryDetail")
+    public ResultEntity getChatHistoryDetail(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestParam("chatId") String chatId,
+            @RequestParam(value = "pageNum", required = false, defaultValue = "1") int pageNum,
+            @RequestParam(value = "pageSize", required = false, defaultValue = "20") int pageSize
+    ){
+        return agentService.getChatHistoryDetail(userId, chatId, pageNum, pageSize);
     }
 }

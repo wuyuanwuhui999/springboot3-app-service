@@ -15,7 +15,8 @@
 | 方法 | 接口 | 作用 | 鉴权 |
 |------|------|------|------|
 | POST | /service/agent/chat | 智能体对话（HTTP 流式） | 需 |
-| GET | /service/agent/getChatHistory | 分页聊天历史 | 需 |
+| GET | /service/agent/getChatSessionList | 会话列表（每个 chatId 一条，分页） | 需 |
+| GET | /service/agent/getChatHistoryDetail | 会话详情（某 chatId 的多轮对话，分页） | 需 |
 
 ## 接口详情
 
@@ -27,21 +28,72 @@
 - 出参示例：
 （流式文本，非 ResultEntity）示例输出：`用户想查询歌手为周杰伦的歌曲\n\n1. 《稻香》 - 周杰伦 ...`
 
-### 2. 分页聊天历史
-- 接口：`GET /service/agent/getChatHistory`
-- 作用：查询当前用户的智能体聊天历史
-- 入参：`X-User-Id`（Header）+ Query：`pageNum`、`pageSize`
-- 出参：ResultEntity，data 为历史列表，`total` 为总数
+### 2. 会话列表（每个会话 id 一条）
+- 接口：`GET /service/agent/getChatSessionList`
+- 作用：按 `chat_id` 分组返回当前用户的智能体会话列表（**每个会话只返回一条**，不再是每条聊天记录一行），按最后对话时间倒序分页
+- 入参：`X-User-Id`（Header）+ Query：`pageNum`（默认 1）、`pageSize`（默认 10，最大 100）
+- 数据范围：只查当前用户 **`tenant_id = 'music'`** 的聊天历史（`chat_history` 里还有其它租户的会话，不会返回）
+- 出参：ResultEntity，`data` 为会话列表，**`total` 为会话数**（`COUNT(DISTINCT chat_id)`，不是消息条数）
+- 字段：
+
+  | 字段 | 说明 |
+  |------|------|
+  | chatId | 会话 id（点击会话后用它对 `getChatHistoryDetail` 拉该会话的多轮对话） |
+  | title | 会话标题 = 该会话**首条提问**，超过 20 个字截断加 `…`；无提问时为「新会话」 |
+  | lastPrompt | 该会话**最后一轮**的提问 |
+  | lastTime | 该会话最后对话时间（`yyyy-MM-dd HH:mm:ss`） |
+  | turnCount | 该会话的轮次数（= 该 chatId 在 chat_history 的行数） |
+
 - 出参示例：
 ```json
 {
-  "data": [{"id":1,"userId":"uuid","chatId":"chat-xxx","modelId":"deepseek-chat","prompt":"你好","responseContent":"你好！有什么可以帮你？","createTime":"2024-01-01 12:00:00"}],
+  "data": [
+    {"chatId": "7918c17ea05702d2321c8e84bca95b4a", "title": "帮我查询周杰伦的歌曲，并创建一个收藏夹，…", "lastPrompt": "帮我查询周杰伦的歌曲，并创建一个收藏夹，名称为周杰伦，把查询到的歌曲添加到周杰伦收藏夹中", "lastTime": "2026-12-29 23:05:41", "turnCount": 1},
+    {"chatId": "chat-verif-001", "title": "你好", "lastPrompt": "你好", "lastTime": "2026-12-29 20:12:39", "turnCount": 2}
+  ],
   "status": "SUCCESS",
   "msg": null,
-  "total": 100,
+  "total": 21,
   "token": null
 }
 ```
+
+### 3. 会话详情（某个会话 id 的多轮对话）
+- 接口：`GET /service/agent/getChatHistoryDetail`
+- 作用：返回某个 `chatId` 下的多轮对话，**按时间正序**（`create_time ASC, id ASC`，同一秒多轮用 id 兜底），分页
+- 入参：`X-User-Id`（Header）+ Query：`chatId`（必填）、`pageNum`（默认 1）、`pageSize`（默认 20，最大 100）
+- 数据范围：只查当前用户 `tenant_id = 'music'`；`chatId` 不属于当前用户时返回空列表（`total = 0`）
+- 出参：ResultEntity，`data` 为该会话的对话轮次列表，`total` 为该会话轮次数
+- 分页说明：按时间正序分页，第 1 页是最早的几轮；前端如需「最新在前」自行倒序或先取最后一页
+- 字段：
+
+  | 字段 | 说明 |
+  |------|------|
+  | id | 记录 id |
+  | userId | 用户 id |
+  | files | 附件 |
+  | chatId | 会话 id |
+  | prompt | 该轮提问 |
+  | content | 该轮回复内容（可能包含 `<think>` 标签和 `<music>` 标签，按 `<music>` 拆段渲染） |
+  | modelId | 模型 id |
+  | createTime | 该轮时间（`yyyy-MM-dd HH:mm:ss`） |
+
+- 出参示例：
+```json
+{
+  "data": [
+    {"id": 586, "userId": "uuid", "files": null, "chatId": "chat-verif-001", "prompt": "你好", "content": "你好！我是你的音乐助手。…", "modelId": "deepseek-v4-flash", "createTime": "2026-12-29 20:12:39"},
+    {"id": 587, "userId": "uuid", "files": null, "chatId": "chat-verif-001", "prompt": "你好", "content": "你好！我是你的音乐助手。…", "modelId": "deepseek-v4-flash", "createTime": "2026-12-29 20:12:45"}
+  ],
+  "status": "SUCCESS",
+  "msg": null,
+  "total": 2,
+  "token": null
+}
+```
+
+> 说明：旧的 `getChatHistory`（不分会话、按消息条数分页返回全部行）已删除，改用上面两个接口。
+> `chat_history` 的索引（`idx_chat_history_user_tenant_chat_time`、`idx_chat_history_user_tenant_time`）见仓库根目录 `chat_history_index.sql`。
 
 ## <music> 标签（音乐列表数据）
 

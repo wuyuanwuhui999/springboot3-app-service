@@ -114,7 +114,8 @@
 | 方法 | 接口 | 作用 |
 |------|------|------|
 | POST | /service/agent/chat | HTTP 流式对话 |
-| GET | /service/agent/getChatHistory | 分页聊天历史 |
+| GET | /service/agent/getChatSessionList | 会话列表（每个 chatId 一条，分页） |
+| GET | /service/agent/getChatHistoryDetail | 会话详情（某 chatId 的多轮对话，分页） |
 
 ### circle（朋友圈）
 | 方法 | 接口 | 作用 |

@@ -17,6 +17,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
+import java.util.List;
+import java.util.Map;
+
 
 @Slf4j
 @Service
@@ -32,10 +35,26 @@ public class AgentService implements IAgentService {
     private MongoChatMemory mongoChatMemory;
 
     @Override
-    public ResultEntity getChatHistory(String userId, int pageNum, int pageSize) {
+    public ResultEntity getChatSessionList(String userId, int pageNum, int pageSize) {
         int start = (pageNum - 1) * pageSize;
-        ResultEntity success = ResultUtil.success(agentMapper.getChatHistory(userId, start, pageSize));
-        success.setTotal(agentMapper.getChatHistoryTotal(userId));
+        List<Map<String, Object>> sessions = agentMapper.getChatSessionList(userId, start, pageSize);
+        // 标题取该会话首条提问，超过 20 个字截断加省略号
+        for (Map<String, Object> session : sessions) {
+            String firstPrompt = session.get("firstPrompt") == null ? "" : String.valueOf(session.get("firstPrompt"));
+            String title = firstPrompt.length() > 20 ? firstPrompt.substring(0, 20) + "…" : firstPrompt;
+            session.put("title", title.isEmpty() ? "新会话" : title);
+            session.remove("firstPrompt");
+        }
+        ResultEntity success = ResultUtil.success(sessions);
+        success.setTotal(agentMapper.getChatSessionCount(userId));
+        return success;
+    }
+
+    @Override
+    public ResultEntity getChatHistoryDetail(String userId, String chatId, int pageNum, int pageSize) {
+        int start = (pageNum - 1) * pageSize;
+        ResultEntity success = ResultUtil.success(agentMapper.getChatHistoryDetail(userId, chatId, start, pageSize));
+        success.setTotal(agentMapper.getChatHistoryDetailTotal(userId, chatId));
         return success;
     }
 
