@@ -133,8 +133,8 @@
 
 | 端 | 实现 | 说明 |
 |----|------|------|
-| FastAPI | langgraph ReAct：`agent/graph/react_agent.py`（`bind_tools` + `ToolNode` + `StateGraph`，依赖 `requirements.txt` 里的 `langgraph==1.2.11`） | 图：`agent → tools → agent …` 直到模型不再发 tool_calls；步数上限 `MAX_TOOL_STEPS = 5`，达到后不再绑工具强制收尾；**模型不支持 tool calling 或图执行异常时自动回落到旧的「两阶段判定」路径** |
-| Spring | Spring AI 原生 tool calling：`AgentNativeTools`（`@Tool` 方法）+ `AgentUtils.handleToolIntent` 里 `chatClient.prompt().tools(tools)` | `ChatModel` 内部自动循环（模型 → 执行 tool_calls → 结果回填模型 …）直到模型不再调用工具；1.1.x 没有内置步数上限，靠提示词（最多 5 步）约束 |
+| FastAPI | langgraph ReAct：`agent/graph/react_agent.py`（编排：`bind_tools` + `ToolNode` + `StateGraph`，依赖 `requirements.txt` 里的 `langgraph==1.2.11`）+ `agent/graph/react_context.py`（上下文）+ `agent/tools/music_tool.py`（7 个音乐工具）+ `agent/tools/pay_tool.py`（4 个会员工具） | 图：`agent → tools → agent …` 直到模型不再发 tool_calls；步数上限 `MAX_TOOL_STEPS = 5`，达到后不再绑工具强制收尾；**模型不支持 tool calling 或图执行异常时自动回落到旧的「两阶段判定」路径** |
+| Spring | Spring AI 原生 tool calling：`AgentMusicTool`（6 个音乐 `@Tool`）+ `AgentPayTool`（4 个会员 `@Tool`），共用 `AgentToolContext`（上下文/进度），`AgentUtils.handleToolIntent` 里 `chatClient.prompt().tools(musicTools, payTools)` | `ChatModel` 内部自动循环（模型 → 执行 tool_calls → 结果回填模型 …）直到模型不再调用工具；1.1.x 没有内置步数上限，靠提示词（最多 5 步）约束 |
 
 > 模型要求：必须是支持 tool calling 的模型（`chat_model` 表里如 `qwen3.5:9b` / `qwen3.8:27b` / `llama3.1:8b` / `deepseek-v4-flash` / `qwen-plus`）。
 
@@ -221,7 +221,7 @@
 - **FastAPI**：ReAct 是主路径。模型不支持 tool calling（调用抛错）或图执行异常时，自动回落到旧路径
   （`_extract_music_intent` 生成 SQL → `_handle_tool_intent` 选**一个**工具执行）。
 - **Spring**：第一步 NL2SQL 判定（`action = search / tool / none`）保留；当 `action != search` 时进入原生 tool calling 多步
-  （替换了原来「大模型选一个工具 → JSON 协议 → 服务端执行」的单步实现，`AgentMusicTool` 里的工具实现仍是同一份，被 `AgentNativeTools` 复用）。
+  （替换了原来「大模型选一个工具 → JSON 协议 → 服务端执行」的单步实现；Spring 侧音乐工具的写库实现仍在 `AgentMusicTool` 里，直接作为 `@Tool` 方法暴露；会员工具在同包 `AgentPayTool`）。
 - 与音乐完全无关的请求：不调用工具，直接回复固定文案
   > 抱歉，我只能回答与音乐相关的问题。请尝试询问关于歌曲、歌手、专辑或音乐标签的问题。
 
@@ -292,11 +292,11 @@ FastAPI `common/services/llm_service.py` 的 `validate_sql_condition` 与 Spring
 
 ### LLM 观测日志（ReAct 路径）
 
-- FastAPI（`agent/graph/react_agent.py` → `agent/services/llm_logger.py`）：每一步打印
+- FastAPI（`agent/graph/react_agent.py` + `agent/tools/{music,pay}_tool.py` → `agent/services/llm_logger.py`）：每一步打印
   `▶ [AgentLLM] 调用大模型  stage=react_agent.agent_node`（参数 `step / tools_bound / 工具清单` + 完整 messages）、
   `◀ [AgentLLM] 模型返回  stage=react_agent.agent_node`（含 `tool_calls`、token 用量、耗时），
   以及每个工具结果 `[agent-react] 工具结果 <工具名>: <摘要>`
-- Spring（`AgentUtils.handleToolIntent` + `AgentNativeTools`）：打印 `进入工具调用阶段… prompt / 上一轮上下文`、
+- Spring（`AgentUtils.handleToolIntent` + `AgentMusicTool` / `AgentPayTool`）：打印 `进入工具调用阶段… prompt / 上一轮上下文`、
   `原生工具调用结束（<耗时>ms，实际执行工具 N 次）`、每个工具 `正在调用工具：xxx` / `· xxx → 结果`
 
 ## 涉及的表结构

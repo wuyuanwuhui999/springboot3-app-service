@@ -1,146 +1,196 @@
 package com.player.agent.tool;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.player.agent.mapper.AgentMapper;
-import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 
 import java.util.*;
 
 /**
- * agent 模块可调用的工具（收藏夹 / 音乐圈操作）——与 FastAPI 侧 agent/tools/agent_tool.py 一一对应。
+ * 音乐工具（ReAct 原生 tool calling 用）：每次请求 new 一个，userId 由服务端绑定（不让模型传）。
  *
- * <p>与 SQL 查询路径互补：用户的意图**无法提取出音乐查询 SQL** 时（例如「把周杰伦的歌加到大陆男歌手收藏夹」
- * 「创建/删除/重命名收藏夹」「把这首歌分享到音乐圈」），由大模型从工具清单里选一个工具，服务端执行。
- * 选不出任何工具时，agent 统一回复「只能回答与音乐相关的问题」。
- *
- * <p>表结构：
+ * <p>与 FastAPI 侧 agent/tools/music_tool.py 的 build_music_tools 一一对应（工具名 / 参数语义一致）：
  * <ul>
- *   <li>music_favorite_directory(id, name, user_id, create_time, update_time)</li>
- *   <li>music_favorite_list(id, music_id, favorite_id, ...)  favorite_id 外键 ON DELETE CASCADE</li>
- *   <li>circle(id, relation_id, content, imgs, type, user_id, ..., permission)  type=MUSIC 时 relation_id = music.id</li>
+ *   <li>queryMusic(keyword, limit)                     按关键词模糊查歌（歌名/歌手/专辑/标签/分类）</li>
+ *   <li>createFavoriteDirectory(name)                  创建收藏夹</li>
+ *   <li>addMusicToFavorite(favoriteName?, songName?, authorName?, albumName?, musicIds?)  把歌加进收藏夹</li>
+ *   <li>deleteFavoriteDirectory(name)                  删除收藏夹（连歌一起删）</li>
+ *   <li>renameFavoriteDirectory(oldName, newName)      重命名收藏夹</li>
+ *   <li>shareMusicToCircle(songName?, authorName?, musicIds?, content?, permission?)       把歌分享到音乐圈</li>
  * </ul>
+ *
+ * <p>工具间数据传递（上一批歌曲 id / 上一步收藏夹名）记在 {@link AgentToolContext}，参数可省略，模型不用复述 id。
+ * 会员相关工具（查套餐 / 下单 / 支付）在同包的 {@link AgentPayTool}。
  */
 @Slf4j
-@Component
 public class AgentMusicTool {
 
-    /** 一次性操作最多涉及多少首歌 */
+    /** 一次操作最多涉及多少首歌 */
     public static final int MAX_SONGS = 50;
 
-    private static final ObjectMapper objectMapper = new ObjectMapper();
+    private final String userId;
+    private final AgentMapper agentMapper;
+    private final AgentToolContext ctx;
 
-    /** 工具清单：名称 -> 「描述||参数说明」，两项目（Spring / FastAPI）保持一致 */
-    private static final Map<String, String> TOOL_CATALOG = new LinkedHashMap<>();
-
-    static {
-        TOOL_CATALOG.put("addMusicToFavorite",
-                "把歌曲添加到用户的收藏夹（收藏夹不存在时会提示先创建）||"
-                        + "favoriteName：收藏夹名称（必填）、songName：歌曲名（可选，模糊匹配）、"
-                        + "authorName：歌手名（可选，模糊匹配）、albumName：专辑名（可选，模糊匹配）、"
-                        + "musicIds：歌曲 id 数组（可选；用户用「这首歌/这些歌」指代上一轮结果时用）");
-        TOOL_CATALOG.put("createFavoriteDirectory", "创建收藏夹||name：收藏夹名称（必填）");
-        TOOL_CATALOG.put("deleteFavoriteDirectory", "删除收藏夹，连同收藏夹里的歌曲一起删除||name：收藏夹名称（必填）");
-        TOOL_CATALOG.put("renameFavoriteDirectory", "修改收藏夹名称||oldName：原收藏夹名称（必填）、newName：新收藏夹名称（必填）");
-        TOOL_CATALOG.put("shareMusicToCircle",
-                "把歌曲分享到音乐圈（发一条音乐朋友圈）||"
-                        + "songName：歌曲名（可选）、authorName：歌手名（可选）、"
-                        + "musicIds：歌曲 id 数组（可选；用户用「这首歌」指代上一轮结果时用）、"
-                        + "content：分享文案（可选，不给则自动生成）、permission：可见权限 0/1（可选，默认 1）");
+    public AgentMusicTool(String userId, AgentMapper agentMapper, AgentToolContext ctx) {
+        this.userId = userId;
+        this.agentMapper = agentMapper;
+        this.ctx = ctx;
     }
 
-    @Autowired
-    private AgentMapper agentMapper;
+    // ==================== 查询 ====================
 
-    /** 可用工具名列表 */
-    public static List<String> toolNames() {
-        return new ArrayList<>(TOOL_CATALOG.keySet());
-    }
-
-    /** 渲染工具清单文本（拼进工具选择提示词） */
-    public static String renderToolCatalog() {
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> entry : TOOL_CATALOG.entrySet()) {
-            String[] parts = entry.getValue().split("\\|\\|", 2);
-            sb.append("- ").append(entry.getKey()).append("：").append(parts[0]).append("\n");
-            sb.append("  参数：").append(parts.length > 1 ? parts[1] : "").append("\n");
-        }
-        return sb.toString().trim();
-    }
-
-    /** 工具选择结果 */
-    @Data
-    public static class ToolIntent {
-        private String tool;
-        private Map<String, Object> params;
-
-        public boolean isEmpty() {
-            return tool == null || tool.trim().isEmpty();
-        }
-    }
-
-    /**
-     * 解析大模型返回的工具选择 JSON（容忍 ```json 包裹、多余文字、大小写差异）。
-     * 没选中工具（none / 解析失败 / 工具名不认识）时返回空 ToolIntent，调用方据此输出统一提示。
-     */
-    public static ToolIntent parseToolSelection(String raw) {
-        ToolIntent intent = new ToolIntent();
-        intent.setParams(new LinkedHashMap<>());
-        if (raw == null || raw.trim().isEmpty()) {
-            return intent;
-        }
-        String value = raw.trim();
-        if (value.startsWith("```")) {
-            value = value.replace("`", "").trim();
-            if (value.toLowerCase().startsWith("json")) {
-                value = value.substring(4).trim();
-            }
-        }
-        int start = value.indexOf('{');
-        int end = value.lastIndexOf('}');
-        if (start < 0 || end <= start) {
-            return intent;
-        }
-        JsonNode node;
+    @Tool(name = "queryMusic", description = "按关键词模糊查询歌曲（歌曲名 / 歌手名 / 专辑名 / 标签 / 分类），返回歌曲摘要；查询结果会记入上下文，后续可直接加入收藏夹")
+    public String queryMusic(
+            @ToolParam(description = "关键词：歌曲名 / 歌手名 / 专辑名 / 标签 / 分类名，例如 周杰伦、DJ、摇滚") String keyword,
+            @ToolParam(description = "最多返回几首（默认 10，最大 20）", required = false) Integer limit
+    ) {
+        ctx.emit("正在调用工具：queryMusic（关键词 " + keyword + "）\n");
         try {
-            node = objectMapper.readTree(value.substring(start, end + 1));
+            if (keyword == null || keyword.trim().isEmpty()) {
+                return "请告诉我要查询的关键词。";
+            }
+            int lim = (limit == null || limit < 1) ? 10 : Math.min(limit, 20);
+            List<Map<String, Object>> rows = agentMapper.searchMusicByKeyword(keyword.trim(), lim);
+            ctx.rememberMusic(rows);
+            ctx.addExecutedTool();
+            log.info("[agent-music-tool] queryMusic(keyword={}, limit={}) -> {} 首", keyword, lim, rows == null ? 0 : rows.size());
+            String result = summary(rows);
+            // 进度行只显示「找到 N 首歌」：歌曲清单由前端把 <music> 标签渲染成表格，避免重复
+            ctx.emit("· queryMusic → " + (rows == null || rows.isEmpty()
+                    ? "没有找到符合条件的歌曲"
+                    : "找到 " + rows.size() + " 首歌（歌曲清单见下方表格）") + "\n");
+            return result;
         } catch (Exception e) {
-            log.warn("工具选择结果不是合法 JSON: {}", value.length() > 120 ? value.substring(0, 120) : value);
-            return intent;
+            log.error("[agent-music-tool] queryMusic 失败", e);
+            ctx.emit("· queryMusic → 失败：" + e.getMessage() + "\n");
+            return "查询歌曲失败：" + e.getMessage();
         }
-        String tool = node.hasNonNull("tool") ? node.get("tool").asText() : (node.hasNonNull("name") ? node.get("name").asText() : "");
-        tool = tool == null ? "" : tool.trim();
-        if (tool.isEmpty() || Arrays.asList("none", "null", "no", "无", "没有").contains(tool.toLowerCase())) {
-            return intent;
-        }
-        String matched = null;
-        for (String name : TOOL_CATALOG.keySet()) {
-            if (name.equalsIgnoreCase(tool) || normalize(name).equals(normalize(tool))) {
-                matched = name;
-                break;
-            }
-        }
-        if (matched == null) {
-            log.warn("模型选了不存在的工具: {}", tool);
-            return intent;
-        }
-        intent.setTool(matched);
-        JsonNode params = node.has("params") ? node.get("params") : node.get("arguments");
-        if (params != null && params.isObject()) {
-            try {
-                intent.setParams(objectMapper.convertValue(params, LinkedHashMap.class));
-            } catch (Exception e) {
-                log.warn("工具参数解析失败: {}", e.getMessage());
-            }
-        }
-        return intent;
     }
 
-    private static String normalize(String value) {
-        return value == null ? "" : value.toLowerCase().replace("_", "").replace("-", "");
+    // ==================== 收藏夹 ====================
+
+    @Tool(name = "createFavoriteDirectory", description = "创建收藏夹（已存在同名收藏夹会提示，不会重复创建）")
+    public String createFavoriteDirectory(
+            @ToolParam(description = "收藏夹名称") String name
+    ) {
+        String reply = delegate("createFavoriteDirectory", mapOf("name", name));
+        if (reply != null && (reply.contains("已为你创建") || reply.contains("已经有一个"))) {
+            ctx.setFavoriteName(name == null ? null : name.trim());
+        }
+        return reply;
+    }
+
+    @Tool(name = "addMusicToFavorite", description = "把歌曲加入收藏夹。收藏夹不存在会提示先创建；favoriteName / musicIds 可省略（服务端用上一步的收藏夹 / 查询结果）")
+    public String addMusicToFavorite(
+            @ToolParam(description = "收藏夹名称（可省略：用上一步创建/操作的收藏夹）", required = false) String favoriteName,
+            @ToolParam(description = "歌曲名（可选，模糊匹配）", required = false) String songName,
+            @ToolParam(description = "歌手名（可选，模糊匹配）", required = false) String authorName,
+            @ToolParam(description = "专辑名（可选，模糊匹配）", required = false) String albumName,
+            @ToolParam(description = "歌曲 id 数组（可省略：用上一步查询到的歌曲）", required = false) List<Long> musicIds
+    ) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        String favorite = (favoriteName != null && !favoriteName.trim().isEmpty())
+                ? favoriteName.trim()
+                : (ctx.getFavoriteName() == null ? null : ctx.getFavoriteName().trim());
+        if (favorite != null && !favorite.isEmpty()) {
+            params.put("favoriteName", favorite);
+        }
+        if (songName != null && !songName.trim().isEmpty()) {
+            params.put("songName", songName.trim());
+        }
+        if (authorName != null && !authorName.trim().isEmpty()) {
+            params.put("authorName", authorName.trim());
+        }
+        if (albumName != null && !albumName.trim().isEmpty()) {
+            params.put("albumName", albumName.trim());
+        }
+        if (musicIds != null && !musicIds.isEmpty()) {
+            params.put("musicIds", musicIds.size() > MAX_SONGS ? musicIds.subList(0, MAX_SONGS) : musicIds);
+        } else if (songName == null && authorName == null && albumName == null && !ctx.getLastMusicIds().isEmpty()) {
+            // 用户说「把这些歌加进去」：直接用上一步查询到的歌曲 id
+            params.put("musicIds", ctx.getLastMusicIds().size() > MAX_SONGS ? ctx.getLastMusicIds().subList(0, MAX_SONGS) : ctx.getLastMusicIds());
+        }
+        return delegate("addMusicToFavorite", params);
+    }
+
+    @Tool(name = "deleteFavoriteDirectory", description = "删除收藏夹（连同收藏夹里的歌曲一起删除）")
+    public String deleteFavoriteDirectory(
+            @ToolParam(description = "要删除的收藏夹名称") String name
+    ) {
+        String reply = delegate("deleteFavoriteDirectory", mapOf("name", name));
+        if (ctx.getFavoriteName() != null && name != null && ctx.getFavoriteName().equals(name.trim())) {
+            ctx.setFavoriteName(null);
+        }
+        return reply;
+    }
+
+    @Tool(name = "renameFavoriteDirectory", description = "修改收藏夹名称")
+    public String renameFavoriteDirectory(
+            @ToolParam(description = "原收藏夹名称") String oldName,
+            @ToolParam(description = "新收藏夹名称") String newName
+    ) {
+        String reply = delegate("renameFavoriteDirectory", mapOf("oldName", oldName, "newName", newName));
+        if (ctx.getFavoriteName() != null && oldName != null && ctx.getFavoriteName().equals(oldName.trim()) && newName != null) {
+            ctx.setFavoriteName(newName.trim());
+        }
+        return reply;
+    }
+
+    // ==================== 音乐圈 ====================
+
+    @Tool(name = "shareMusicToCircle", description = "把歌曲分享到音乐圈（发一条音乐朋友圈）；musicIds 可省略（服务端用上一步查询结果）")
+    public String shareMusicToCircle(
+            @ToolParam(description = "歌曲名（可选，模糊匹配）", required = false) String songName,
+            @ToolParam(description = "歌手名（可选，模糊匹配）", required = false) String authorName,
+            @ToolParam(description = "歌曲 id 数组（可省略：用上一步查询到的歌曲）", required = false) List<Long> musicIds,
+            @ToolParam(description = "分享文案（可选，不给则自动生成）", required = false) String content,
+            @ToolParam(description = "可见权限：0 不公开 / 1 公开（默认 1）", required = false) Integer permission
+    ) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("permission", permission == null ? 1 : permission);
+        if (songName != null && !songName.trim().isEmpty()) {
+            params.put("songName", songName.trim());
+        }
+        if (authorName != null && !authorName.trim().isEmpty()) {
+            params.put("authorName", authorName.trim());
+        }
+        if (musicIds != null && !musicIds.isEmpty()) {
+            params.put("musicIds", musicIds.size() > MAX_SONGS ? musicIds.subList(0, MAX_SONGS) : musicIds);
+        } else if (songName == null && authorName == null && !ctx.getLastMusicIds().isEmpty()) {
+            params.put("musicIds", ctx.getLastMusicIds().size() > MAX_SONGS ? ctx.getLastMusicIds().subList(0, MAX_SONGS) : ctx.getLastMusicIds());
+        }
+        if (content != null && !content.trim().isEmpty()) {
+            params.put("content", content.trim());
+        }
+        return delegate("shareMusicToCircle", params);
+    }
+
+    private static String summary(List<Map<String, Object>> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return "没有找到符合条件的歌曲。";
+        }
+        StringBuilder sb = new StringBuilder();
+        int show = Math.min(rows.size(), 5);
+        for (int i = 0; i < show; i++) {
+            Map<String, Object> r = rows.get(i);
+            if (i > 0) {
+                sb.append("、");
+            }
+            sb.append(r.get("authorName") == null ? "" : r.get("authorName"))
+                    .append("《").append(r.get("songName") == null ? "" : r.get("songName")).append("》");
+        }
+        String tail = rows.size() > show ? " 等 " + rows.size() + " 首" : "";
+        return "找到 " + rows.size() + " 首歌：" + sb + tail + "（已记入上下文，可直接加入收藏夹）";
+    }
+
+    private static Map<String, Object> mapOf(Object... kv) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (int i = 0; i + 1 < kv.length; i += 2) {
+            map.put(String.valueOf(kv[i]), kv[i + 1]);
+        }
+        return map;
     }
 
     // ==================== 参数处理 ====================
@@ -242,8 +292,8 @@ public class AgentMusicTool {
         return sb.toString();
     }
 
-    // ==================== 各工具实现 ====================
-    public String createFavoriteDirectory(String userId, Map<String, Object> params) {
+    // ==================== 旧参数化实现（本类 @Tool 方法 / 旧两阶段判定都走这里） ====================
+    private String createFavoriteDirectoryByParams(String userId, Map<String, Object> params) {
         String name = strParam(params, "name", "favoriteName", "favorite_name", "directoryName");
         if (name == null) {
             return "请告诉我要创建的收藏夹名称。";
@@ -252,11 +302,11 @@ public class AgentMusicTool {
             return "你已经有一个叫「" + name + "」的收藏夹了，不需要重复创建。";
         }
         agentMapper.insertFavoriteDirectory(name, userId);
-        log.info("[AgentTool] 创建收藏夹成功: userId={}, name={}", userId, name);
+        log.info("[AgentMusicTool] 创建收藏夹成功: userId={}, name={}", userId, name);
         return "已为你创建收藏夹「" + name + "」。";
     }
 
-    public String deleteFavoriteDirectory(String userId, Map<String, Object> params) {
+    private String deleteFavoriteDirectoryByParams(String userId, Map<String, Object> params) {
         String name = strParam(params, "name", "favoriteName", "favorite_name", "directoryName");
         if (name == null) {
             return "请告诉我要删除的收藏夹名称。";
@@ -267,11 +317,11 @@ public class AgentMusicTool {
         }
         Long rows = agentMapper.countFavoriteListRows(favoriteId);
         agentMapper.deleteFavoriteDirectoryByName(userId, name);
-        log.info("[AgentTool] 删除收藏夹成功: userId={}, name={}, 关联歌曲={}", userId, name, rows);
+        log.info("[AgentMusicTool] 删除收藏夹成功: userId={}, name={}, 关联歌曲={}", userId, name, rows);
         return "已删除收藏夹「" + name + "」，连同其中的 " + (rows == null ? 0 : rows) + " 首歌曲。";
     }
 
-    public String renameFavoriteDirectory(String userId, Map<String, Object> params) {
+    private String renameFavoriteDirectoryByParams(String userId, Map<String, Object> params) {
         String oldName = strParam(params, "oldName", "old_name", "name", "favoriteName");
         String newName = strParam(params, "newName", "new_name", "toName", "targetName");
         if (oldName == null || newName == null) {
@@ -284,11 +334,11 @@ public class AgentMusicTool {
             return "你已经有一个叫「" + newName + "」的收藏夹了，换一个名称吧。";
         }
         agentMapper.updateFavoriteDirectoryName(userId, oldName, newName);
-        log.info("[AgentTool] 重命名收藏夹成功: userId={}, {} -> {}", userId, oldName, newName);
+        log.info("[AgentMusicTool] 重命名收藏夹成功: userId={}, {} -> {}", userId, oldName, newName);
         return "已把收藏夹「" + oldName + "」重命名为「" + newName + "」。";
     }
 
-    public String addMusicToFavorite(String userId, Map<String, Object> params) {
+    private String addMusicToFavoriteByParams(String userId, Map<String, Object> params) {
         String favoriteName = strParam(params, "favoriteName", "favorite_name", "directoryName", "name");
         if (favoriteName == null) {
             return "请告诉我要添加到哪个收藏夹。";
@@ -314,14 +364,14 @@ public class AgentMusicTool {
             agentMapper.insertFavoriteListItem(musicId, favoriteId);
             added++;
         }
-        log.info("[AgentTool] 添加收藏成功: userId={}, favorite={}, 新增={}/{}", userId, favoriteName, added, songs.size());
+        log.info("[AgentMusicTool] 添加收藏成功: userId={}, favorite={}, 新增={}/{}", userId, favoriteName, added, songs.size());
         if (added == 0) {
             return "这些歌曲都已经在收藏夹「" + favoriteName + "」里了。";
         }
         return "已把 " + describeSongs(songs, 3) + " 添加到收藏夹「" + favoriteName + "」（新增 " + added + " 首）。";
     }
 
-    public String shareMusicToCircle(String userId, Map<String, Object> params) {
+    private String shareMusicToCircleByParams(String userId, Map<String, Object> params) {
         List<Map<String, Object>> songs = findMusic(params, 3);
         if (songs.isEmpty()) {
             return "请告诉我要分享到音乐圈的歌曲（可以说歌名、歌手，或直接说“这首歌”）。";
@@ -343,35 +393,46 @@ public class AgentMusicTool {
         }
         Long musicId = toLong(song.get("id"));
         agentMapper.insertCircle(content, musicId, userId, permission);
-        log.info("[AgentTool] 分享音乐圈成功: userId={}, musicId={}, content={}", userId, musicId, content);
+        log.info("[AgentMusicTool] 分享音乐圈成功: userId={}, musicId={}, content={}", userId, musicId, content);
         return "已把《" + (song.get("songName") == null ? "" : song.get("songName")) + "》分享到音乐圈啦：" + content;
     }
 
-    /**
-     * 执行工具并返回给用户的话术；工具名不认识时返回 null（调用方据此走「只能回答音乐相关问题」的统一提示）。
-     */
-    public String execute(String userId, String toolName, Map<String, Object> params) {
-        if (toolName == null || !TOOL_CATALOG.containsKey(toolName.trim())) {
-            return null;
-        }
-        Map<String, Object> safeParams = params == null ? Collections.emptyMap() : params;
+    /** @Tool 方法委托到参数化实现（同一份实现，话术与幂等判重一致） */
+    private String delegate(String toolName, Map<String, Object> params) {
+        ctx.emit("正在调用工具：" + toolName + "\n");
         try {
-            switch (toolName.trim()) {
+            Map<String, Object> safeParams = params == null ? Collections.emptyMap() : params;
+            String reply;
+            switch (toolName) {
                 case "addMusicToFavorite":
-                    return addMusicToFavorite(userId, safeParams);
+                    reply = addMusicToFavoriteByParams(userId, safeParams);
+                    break;
                 case "createFavoriteDirectory":
-                    return createFavoriteDirectory(userId, safeParams);
+                    reply = createFavoriteDirectoryByParams(userId, safeParams);
+                    break;
                 case "deleteFavoriteDirectory":
-                    return deleteFavoriteDirectory(userId, safeParams);
+                    reply = deleteFavoriteDirectoryByParams(userId, safeParams);
+                    break;
                 case "renameFavoriteDirectory":
-                    return renameFavoriteDirectory(userId, safeParams);
+                    reply = renameFavoriteDirectoryByParams(userId, safeParams);
+                    break;
                 case "shareMusicToCircle":
-                    return shareMusicToCircle(userId, safeParams);
+                    reply = shareMusicToCircleByParams(userId, safeParams);
+                    break;
                 default:
-                    return null;
+                    reply = null;
             }
+            ctx.addExecutedTool();
+            if (reply == null) {
+                ctx.emit("· " + toolName + " → 操作没有成功\n");
+                return "抱歉，操作没有成功。";
+            }
+            log.info("[agent-music-tool] {} params={} -> {}", toolName, safeParams, reply);
+            ctx.emit("· " + toolName + " → " + AgentToolContext.clip(reply, 200) + "\n");
+            return reply;
         } catch (Exception e) {
-            log.error("[AgentTool] 工具执行失败: tool=" + toolName, e);
+            log.error("[agent-music-tool] {} 执行失败", toolName, e);
+            ctx.emit("· " + toolName + " → 执行失败：" + e.getMessage() + "\n");
             return "抱歉，操作没有成功：" + e.getMessage();
         }
     }

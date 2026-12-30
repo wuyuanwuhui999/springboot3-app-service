@@ -7,9 +7,10 @@ import com.player.agent.config.MongoChatMemory;
 import com.player.agent.constants.SystemtConstants;
 import com.player.agent.entity.AgentParamsEntity;
 import com.player.agent.mapper.AgentMapper;
-import com.player.agent.tool.AgentMusicTool;
 import com.player.agent.client.PayFeignClient;
-import com.player.agent.tool.AgentNativeTools;
+import com.player.agent.tool.AgentMusicTool;
+import com.player.agent.tool.AgentPayTool;
+import com.player.agent.tool.AgentToolContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
@@ -34,7 +35,6 @@ import java.util.regex.Pattern;
 public class AgentUtils {
 
     private static AgentMapper agentMapper;
-    private static AgentMusicTool agentMusicTool;
     private static MongoChatMemory mongoChatMemory;
     private static PayFeignClient payFeignClient;
     private static final ObjectMapper objectMapper = new ObjectMapper();
@@ -42,11 +42,6 @@ public class AgentUtils {
     @Autowired
     public void setAgentMapper(AgentMapper agentMapper) {
         AgentUtils.agentMapper = agentMapper;
-    }
-
-    @Autowired
-    public void setAgentMusicTool(AgentMusicTool agentMusicTool) {
-        AgentUtils.agentMusicTool = agentMusicTool;
     }
 
     @Autowired
@@ -307,7 +302,7 @@ public class AgentUtils {
      * 返回 null 表示没有匹配到任何工具（调用方据此回复「只能回答与音乐相关的问题」）。
      */
     /**
-     * 多工具调用（Spring AI 原生 tool calling）：把 {@link AgentNativeTools} 交给模型，
+     * 多工具调用（Spring AI 原生 tool calling）：把音乐工具 {@link AgentMusicTool} 和会员工具 {@link AgentPayTool} 交给模型，
      * ChatModel 内部会自动循环「模型 → 执行 tool_calls → 结果回填模型」，直到模型不再调用工具，
      * 因此一句话可以连续调用多个工具（创建收藏夹 → 查询歌曲 → 加入收藏夹）。
      *
@@ -318,7 +313,7 @@ public class AgentUtils {
      * 工具调用阶段（流式）：执行过程中把「正在调用工具 / 工具结果」实时推给前端，
      * 最后再推最终回答（没有匹配到工具时推统一提示文案）。
      *
-     * <p>实现：AgentNativeTools 的回调写进 unicast Sink，ChatClient 调用放在 boundedElastic 线程上执行
+     * <p>实现：AgentToolContext 的进度回调写进 unicast Sink，ChatClient 调用放在 boundedElastic 线程上执行
      * （ChatModel 内部的多步循环是阻塞的），两边用 Flux.merge 合流；无论成功失败 finally 里都 complete Sink，
      * 避免流悬挂。
      */
@@ -343,7 +338,7 @@ public class AgentUtils {
     }
 
     /**
-     * 多工具调用（Spring AI 原生 tool calling）：把 {@link AgentNativeTools} 交给模型，
+     * 多工具调用（Spring AI 原生 tool calling）：把音乐工具 {@link AgentMusicTool} 和会员工具 {@link AgentPayTool} 交给模型，
      * ChatModel 内部会自动循环「模型 → 执行 tool_calls → 结果回填模型」，直到模型不再调用工具，
      * 因此一句话可以连续调用多个工具（创建收藏夹 → 查询歌曲 → 加入收藏夹）。
      *
@@ -354,7 +349,7 @@ public class AgentUtils {
      * 「把刚才那些歌加到 xx 收藏夹」跨轮次也能用。
      */
     private static String handleToolIntent(AgentParamsEntity params, ChatClient chatClient, Sinks.Many<String> progress) {
-        AgentNativeTools tools = null;
+        AgentToolContext toolCtx = null;
         try {
             // 跨轮次上下文（MongoDB，与 FastAPI 的 agent_context:{userId}:{chatId} 对齐）
             Map<String, Object> toolContext = mongoChatMemory == null
@@ -362,18 +357,20 @@ public class AgentUtils {
                     : mongoChatMemory.getToolContext(params.getUserId(), params.getChatId());
             log.info("进入工具调用阶段（原生 tool calling，多步自动循环） - 用户: {}, 会话: {}, prompt: {}, 上一轮上下文: {}",
                     params.getUserId(), params.getChatId(), params.getPrompt(), toolContext);
-            log.info("可用工具: queryMusic/createFavoriteDirectory/addMusicToFavorite/deleteFavoriteDirectory/renameFavoriteDirectory/shareMusicToCircle"
-                    + "/queryVipPackages/getUserVipInfo/createVipOrder/payVipOrder");
+            log.info("可用工具（音乐）: queryMusic/createFavoriteDirectory/addMusicToFavorite/deleteFavoriteDirectory/renameFavoriteDirectory/shareMusicToCircle"
+                    + "；（会员）: queryVipPackages/getUserVipInfo/createVipOrder/payVipOrder");
 
-            tools = new AgentNativeTools(params.getUserId(), agentMapper, agentMusicTool, payFeignClient,
-                    toolContext, msg -> progress.tryEmitNext(msg));
+            // 一次请求一个上下文，音乐工具与会员工具共用：工具间数据传递 / 进度输出 / 执行计数都在里面
+            toolCtx = new AgentToolContext(params.getUserId(), toolContext, msg -> progress.tryEmitNext(msg));
+            AgentMusicTool musicTools = new AgentMusicTool(params.getUserId(), agentMapper, toolCtx);
+            AgentPayTool payTools = new AgentPayTool(params.getUserId(), agentMapper, payFeignClient, toolCtx);
 
             long started = System.currentTimeMillis();
             // 带上会话记忆：用户说「这首歌」时要能从上一轮的 <music> 标签里拿到歌曲 id
             String reply = chatClient.prompt()
                     .system(SystemtConstants.AGENT_TOOL_SYSTEM_PROMPT)
                     .user(params.getPrompt())
-                    .tools(tools)
+                    .tools(musicTools, payTools)
                     .advisors(advisorSpec -> {
                         advisorSpec.param("CHAT_ID", params.getChatId());
                         advisorSpec.param("USER_ID", params.getUserId());
@@ -383,24 +380,24 @@ public class AgentUtils {
                     .call()
                     .content();
             log.info("原生工具调用结束（{}ms，实际执行工具 {} 次），回复: {}",
-                    System.currentTimeMillis() - started, tools.getExecutedToolCount(), reply);
+                    System.currentTimeMillis() - started, toolCtx.getExecutedToolCount(), reply);
             if (reply == null || reply.trim().isEmpty()) {
                 return null;
             }
             // 工具调用过程中查过歌曲（queryMusic）-> 末尾追加 <music> 标签，与 FastAPI 侧一致
-            String musicTag = buildMusicTag(tools.getLastMusicRows(), params.getUserId());
+            String musicTag = buildMusicTag(toolCtx.getLastMusicRows(), params.getUserId());
             return musicTag.isEmpty() ? reply : reply + musicTag;
         } catch (Exception e) {
             log.error("工具调用处理失败", e);
             // 已经执行过工具（写操作可能已生效）：不能回落旧路径/统一提示，明确告知用户先确认
-            if (tools != null && tools.getExecutedToolCount() > 0) {
+            if (toolCtx != null && toolCtx.getExecutedToolCount() > 0) {
                 return "抱歉，本次操作处理过程中出现异常，已经执行的部分可能已生效，请先刷新确认后再重试。";
             }
             return null;
         } finally {
             // 上下文回写 MongoDB（即使中途异常，已执行的工具也要保留上下文）
-            if (tools != null && mongoChatMemory != null) {
-                mongoChatMemory.saveToolContext(params.getUserId(), params.getChatId(), tools.getContextSnapshot());
+            if (toolCtx != null && mongoChatMemory != null) {
+                mongoChatMemory.saveToolContext(params.getUserId(), params.getChatId(), toolCtx.snapshot());
             }
         }
     }
