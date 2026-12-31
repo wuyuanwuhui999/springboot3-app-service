@@ -133,7 +133,7 @@
 
 | 端 | 实现 | 说明 |
 |----|------|------|
-| FastAPI | langgraph ReAct：`agent/graph/react_agent.py`（编排：`bind_tools` + `ToolNode` + `StateGraph`，依赖 `requirements.txt` 里的 `langgraph==1.2.11`）+ `agent/graph/react_context.py`（上下文）+ `agent/tools/music_tool.py`（7 个音乐工具）+ `agent/tools/pay_tool.py`（4 个会员工具） | 图：`agent → tools → agent …` 直到模型不再发 tool_calls；步数上限 `MAX_TOOL_STEPS = 5`，达到后不再绑工具强制收尾；**模型不支持 tool calling 或图执行异常时自动回落到旧的「两阶段判定」路径** |
+| FastAPI | langgraph ReAct：`agent/graph/react_agent.py`（编排：`bind_tools` + `ToolNode` + `StateGraph`，依赖 `requirements.txt` 里的 `langgraph==1.2.11`）+ `agent/graph/react_context.py`（上下文）+ `agent/tools/music_tool.py`（7 个音乐工具）+ `agent/tools/pay_tool.py`（4 个会员工具） | 图：`agent → tools → agent …` 直到模型不再发 tool_calls；步数上限 `MAX_TOOL_STEPS = 5`，达到后不再绑工具强制收尾；**模型不支持 tool calling 时直接返回「当前模型不支持工具调用」提示，不再回落旧路径** |
 | Spring | Spring AI 原生 tool calling：`AgentMusicTool`（6 个音乐 `@Tool`）+ `AgentPayTool`（4 个会员 `@Tool`），共用 `AgentToolContext`（上下文/进度），`AgentUtils.handleToolIntent` 里 `chatClient.prompt().tools(musicTools, payTools)` | `ChatModel` 内部自动循环（模型 → 执行 tool_calls → 结果回填模型 …）直到模型不再调用工具；1.1.x 没有内置步数上限，靠提示词（最多 5 步）约束 |
 
 > 模型要求：必须是支持 tool calling 的模型（`chat_model` 表里如 `qwen3.5:9b` / `qwen3.8:27b` / `llama3.1:8b` / `deepseek-v4-flash` / `qwen-plus`）。
@@ -216,10 +216,11 @@
 - 用户确认购买后，回复里会引导「是否需要现在支付」；只下单未支付时提醒「订单待支付，可在会员中心支付」。
 
 
-### 与旧的「两阶段判定」的关系
+### FastAPI 与 Spring 的路径差异
 
-- **FastAPI**：ReAct 是主路径。模型不支持 tool calling（调用抛错）或图执行异常时，自动回落到旧路径
-  （`_extract_music_intent` 生成 SQL → `_handle_tool_intent` 选**一个**工具执行）。
+- **FastAPI**：ReAct 是**唯一**路径。旧的「两阶段判定」路径（`agent/tools/agent_tool.py` + `agent_service._legacy_chat`）已删除，
+  音乐工具的写库实现（收藏夹 / 音乐圈）已合并进 `agent/tools/music_tool.py`；模型不支持 tool calling（调用抛错）时
+  **不再回落**，直接回复「当前模型不支持工具调用（tool calling），无法完成这类请求。请换用支持 tool calling 的模型（如 deepseek-v4-flash、qwen-plus）后再试。」
 - **Spring**：第一步 NL2SQL 判定（`action = search / tool / none`）保留；当 `action != search` 时进入原生 tool calling 多步
   （替换了原来「大模型选一个工具 → JSON 协议 → 服务端执行」的单步实现；Spring 侧音乐工具的写库实现仍在 `AgentMusicTool` 里，直接作为 `@Tool` 方法暴露；会员工具在同包 `AgentPayTool`）。
 - 与音乐完全无关的请求：不调用工具，直接回复固定文案
@@ -273,8 +274,8 @@
 
 | 场景 | FastAPI | Spring |
 |------|---------|--------|
-| 模型不支持 tool calling / 尚未执行任何工具就异常 | 回落到旧的「两阶段判定」路径 | 不回落旧路径，返回统一提示 |
-| **已执行过工具**后中途异常 | **不再回落**（否则创建/添加等写操作会被重复执行一遍），回复「抱歉，本次操作处理过程中出现异常，已经执行的部分可能已生效，请先刷新确认后再重试。」 | 返回同一句提示 |
+| 模型不支持 tool calling / 尚未执行任何工具就异常 | 不回落旧路径：模型不支持 tool calling → 「当前模型不支持工具调用（tool calling），无法完成这类请求。请换用支持 tool calling 的模型（如 deepseek-v4-flash、qwen-plus）后再试。」；其它异常 → 「抱歉，处理请求时出现异常，请稍后重试。」 | 不回落旧路径，返回统一提示 |
+| **已执行过工具**后中途异常 | **不再重试**（否则创建/添加等写操作会被重复执行一遍），回复「抱歉，本次操作处理过程中出现异常，已经执行的部分可能已生效，请先刷新确认后再重试。」 | 返回同一句提示 |
 | 与音乐无关 | 不调用工具，回复「只能回答与音乐相关的问题…」 | 同左 |
 
 ### SQL 条件校验规则（`searchMusicBySqlCondition` / 智能搜索共用）
