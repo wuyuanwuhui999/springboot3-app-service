@@ -105,4 +105,130 @@
         where user_id = #{userId}
     </update>
 
+    <!-- ==================== 单曲购买（music_order 订单 + user_music_purchase 权益，永久有效） ==================== -->
+
+    <!-- 歌曲售卖信息（只读 music 表） -->
+    <select id="getMusicSaleInfo" resultType="com.player.pay.entity.MusicSaleInfoEntity">
+        select id, song_name as songName, author_name as authorName, cover, need_vip as needVip, price
+        from music
+        where id = #{musicId}
+        limit 1
+    </select>
+
+    <!-- 新增单曲订单（待支付） -->
+    <insert id="insertMusicOrder" useGeneratedKeys="true" keyProperty="id">
+        insert into music_order(order_no, user_id, music_id, song_name, author_name, cover, price,
+                                pay_status, create_time, update_time)
+        values (#{orderNo}, #{userId}, #{musicId}, #{songName}, #{authorName}, #{cover}, #{price},
+                0, now(), now())
+    </insert>
+
+    <sql id="musicOrderColumns">
+        id, order_no as orderNo, user_id as userId, music_id as musicId, song_name as songName,
+        author_name as authorName, cover, price, pay_status as payStatus, pay_type as payType,
+        pay_time as payTime, transaction_id as transactionId, create_time as createTime, update_time as updateTime
+    </sql>
+
+    <!-- 按订单号查单曲订单 -->
+    <select id="getMusicOrderByNo" resultType="com.player.pay.entity.MusicOrderEntity">
+        select <include refid="musicOrderColumns"/>
+        from music_order
+        where order_no = #{orderNo}
+        limit 1
+    </select>
+
+    <!-- 同一用户同一首歌的待支付订单 -->
+    <select id="getPendingMusicOrder" resultType="com.player.pay.entity.MusicOrderEntity">
+        select <include refid="musicOrderColumns"/>
+        from music_order
+        where user_id = #{userId} and music_id = #{musicId} and pay_status = 0
+        order by id desc
+        limit 1
+    </select>
+
+    <!-- 锁订单行（SELECT ... FOR UPDATE） -->
+    <select id="lockMusicOrder" resultType="com.player.pay.entity.MusicOrderEntity">
+        select <include refid="musicOrderColumns"/>
+        from music_order
+        where order_no = #{orderNo}
+        for update
+    </select>
+
+    <!-- 单曲订单 待支付 -> 已支付（幂等：只更新 pay_status=0 的行） -->
+    <update id="markMusicOrderPaid">
+        update music_order
+        set pay_status = 1,
+            pay_type = #{payType},
+            pay_time = now(),
+            transaction_id = #{transactionId},
+            update_time = now()
+        where order_no = #{orderNo} and pay_status = 0
+    </update>
+
+    <!-- 取消待支付单曲订单（待支付 -> 已取消 2） -->
+    <update id="cancelMusicOrder">
+        update music_order
+        set pay_status = 2,
+            update_time = now()
+        where order_no = #{orderNo} and user_id = #{userId} and pay_status = 0
+    </update>
+
+    <!-- 我的单曲订单列表（payStatus 可空 = 查全部） -->
+    <select id="listMusicOrders" resultType="com.player.pay.entity.MusicOrderEntity">
+        select <include refid="musicOrderColumns"/>
+        from music_order
+        where user_id = #{userId}
+        <if test="payStatus != null">
+            and pay_status = #{payStatus}
+        </if>
+        order by id desc
+        limit #{offset}, #{pageSize}
+    </select>
+
+    <select id="countMusicOrders" resultType="int">
+        select count(*)
+        from music_order
+        where user_id = #{userId}
+        <if test="payStatus != null">
+            and pay_status = #{payStatus}
+        </if>
+    </select>
+
+    <!-- 写入已购权益（INSERT IGNORE：唯一键 (user_id, music_id) 兜底幂等） -->
+    <insert id="insertMusicPurchase">
+        insert ignore into user_music_purchase(user_id, music_id, order_no, price, create_time)
+        values (#{userId}, #{musicId}, #{orderNo}, #{price}, now())
+    </insert>
+
+    <select id="getMusicPurchase" resultType="com.player.pay.entity.UserMusicPurchaseEntity">
+        select id, user_id as userId, music_id as musicId, order_no as orderNo, price, create_time as createTime
+        from user_music_purchase
+        where user_id = #{userId} and music_id = #{musicId}
+        limit 1
+    </select>
+
+    <!-- 我的已购单曲列表：歌曲信息取 music 最新值，歌曲已删用订单快照兜底 -->
+    <select id="listMusicPurchases" resultType="com.player.pay.entity.UserMusicPurchaseEntity">
+        select p.id, p.user_id as userId, p.music_id as musicId, p.order_no as orderNo, p.price,
+               coalesce(m.song_name, o.song_name) as songName,
+               coalesce(m.author_name, o.author_name) as authorName,
+               coalesce(m.cover, o.cover) as cover,
+               p.create_time as createTime, p.create_time as payTime
+        from user_music_purchase p
+        left join music m on m.id = p.music_id
+        left join music_order o on o.order_no = p.order_no
+        where p.user_id = #{userId}
+        order by p.create_time desc, p.id desc
+        limit #{offset}, #{pageSize}
+    </select>
+
+    <select id="countMusicPurchases" resultType="int">
+        select count(*) from user_music_purchase where user_id = #{userId}
+    </select>
+
+    <select id="selectPurchasedMusicIds" resultType="java.lang.Integer">
+        select music_id from user_music_purchase
+        where user_id = #{userId} and music_id in
+        <foreach collection="musicIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
 </mapper>

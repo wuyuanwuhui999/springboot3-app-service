@@ -15,9 +15,12 @@ import java.util.function.Consumer;
  * <ul>
  *   <li>last_music_ids      上一步查询到的歌曲 id（addMusicToFavorite / shareMusicToCircle 可省略 musicIds）</li>
  *   <li>last_favorite_name  上一步创建/操作的收藏夹名（addMusicToFavorite 可省略 favoriteName）</li>
- *   <li>pending_vip_order   待用户确认的下单（5 分钟有效）</li>
- *   <li>pending_vip_pay     待用户确认的支付（5 分钟有效）</li>
- *   <li>last_vip_order      刚创建/待支付的订单</li>
+ *   <li>pending_vip_order   待用户确认的会员套餐下单（5 分钟有效）</li>
+ *   <li>pending_vip_pay     待用户确认的会员套餐支付（5 分钟有效）</li>
+ *   <li>last_vip_order      刚创建/待支付的会员套餐订单</li>
+ *   <li>pending_music_order 待用户确认的单曲下单（5 分钟有效）</li>
+ *   <li>pending_music_pay   待用户确认的单曲支付（5 分钟有效）</li>
+ *   <li>last_music_order    刚创建/待支付的单曲订单</li>
  * </ul>
  *
  * <p>音乐工具（{@link AgentMusicTool}）与会员工具（{@link AgentPayTool}）共用同一个上下文实例。
@@ -40,6 +43,11 @@ public class AgentToolContext {
     private Map<String, Object> pendingVipOrder;
     private Map<String, Object> pendingVipPay;
     private Map<String, Object> lastVipOrder;
+
+    /** 单曲购买：待用户确认的下单 / 待确认的支付 / 刚创建的单曲订单（跨轮次持久化，与 FastAPI 同名字段） */
+    private Map<String, Object> pendingMusicOrder;
+    private Map<String, Object> pendingMusicPay;
+    private Map<String, Object> lastMusicOrder;
 
     /** 实际执行过的工具次数（异常时的兜底判断用：执行过写操作就不能再走旧路径重复执行） */
     private int executedTools = 0;
@@ -78,6 +86,10 @@ public class AgentToolContext {
         this.pendingVipOrder = asMap(initialContext.get("pending_vip_order"));
         this.pendingVipPay = asMap(initialContext.get("pending_vip_pay"));
         this.lastVipOrder = asMap(initialContext.get("last_vip_order"));
+        // 单曲购买上下文：待确认下单 / 待确认支付 / 刚创建的单曲订单
+        this.pendingMusicOrder = asMap(initialContext.get("pending_music_order"));
+        this.pendingMusicPay = asMap(initialContext.get("pending_music_pay"));
+        this.lastMusicOrder = asMap(initialContext.get("last_music_order"));
     }
 
     /** Mongo 返回的嵌套文档（Document/Map）统一转成 Map（没有则 null） */
@@ -166,6 +178,30 @@ public class AgentToolContext {
         this.lastVipOrder = lastVipOrder;
     }
 
+    public Map<String, Object> getPendingMusicOrder() {
+        return pendingMusicOrder;
+    }
+
+    public void setPendingMusicOrder(Map<String, Object> pendingMusicOrder) {
+        this.pendingMusicOrder = pendingMusicOrder;
+    }
+
+    public Map<String, Object> getPendingMusicPay() {
+        return pendingMusicPay;
+    }
+
+    public void setPendingMusicPay(Map<String, Object> pendingMusicPay) {
+        this.pendingMusicPay = pendingMusicPay;
+    }
+
+    public Map<String, Object> getLastMusicOrder() {
+        return lastMusicOrder;
+    }
+
+    public void setLastMusicOrder(Map<String, Object> lastMusicOrder) {
+        this.lastMusicOrder = lastMusicOrder;
+    }
+
     /** 进度输出：吐一句给前端（流式反馈） */
     public void emit(String message) {
         if (progress != null && message != null && !message.isEmpty()) {
@@ -193,6 +229,9 @@ public class AgentToolContext {
         snapshot.put("pending_vip_order", pendingVipOrder);
         snapshot.put("pending_vip_pay", pendingVipPay);
         snapshot.put("last_vip_order", lastVipOrder);
+        snapshot.put("pending_music_order", pendingMusicOrder);
+        snapshot.put("pending_music_pay", pendingMusicPay);
+        snapshot.put("last_music_order", lastMusicOrder);
         return snapshot;
     }
 }

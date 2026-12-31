@@ -581,6 +581,13 @@
         limit 1
     </select>
 
+    <!-- 批量查用户已购买的单曲 id（user_music_purchase，单曲购买永久有效） -->
+    <select id="selectPurchasedMusicIds" resultType="java.lang.Integer">
+        select music_id from user_music_purchase
+        where user_id = #{userId} and music_id in
+        <foreach collection="musicIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
     <!-- 歌曲详情（播放页用）：返回完整字段，服务层按会员身份决定 localPlayUrl 是否替换成试听地址 -->
     <select id="getMusicDetail" resultType="MusicEntity">
         SELECT t1.*, (CASE WHEN t2.music_id IS NOT NULL THEN 1 ELSE 0 END) AS is_like

@@ -68,7 +68,7 @@
 | company | company-service | 3011 | /service/company | 6 | [company.md](company.md) |
 | movie | movie-service | 3001 | /service/movie | 23 | [movie.md](movie.md) |
 | music | music-service | 3002 | /service/music | 19 | [music.md](music.md) |
-| pay | pay-service | 3012 | /service/pay | 4 | [pay.md](pay.md) |
+| pay | pay-service | 3012 | /service/pay | 11 | [pay.md](pay.md) |
 | prompt | prompt-service | 3008 | /service/prompt | 5 | [prompt.md](prompt.md) |
 | social | social-service | 3003 | /service/social | 8 | [social.md](social.md) |
 | tenant | tenant-service | 3007 | /service/tenant | 8 | [tenant.md](tenant.md) |
@@ -142,8 +142,8 @@
 ### music（音乐）
 23 个接口，见 [music.md](music.md)：关键词/分类/列表/歌手/收藏歌手/播放记录/点赞/搜索/歌手分类/收藏夹。
 
-### pay（会员）
-4 个接口，见 [pay.md](pay.md)。
+### pay（会员 / 单曲购买）
+11 个接口（会员 4 个 + 单曲购买 7 个），见 [pay.md](pay.md)。
 
 ### prompt（提示词）
 | 方法 | 接口 | 作用 |

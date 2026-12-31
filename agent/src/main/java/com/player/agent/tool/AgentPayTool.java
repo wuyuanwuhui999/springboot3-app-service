@@ -15,14 +15,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 会员套餐 / 购买工具（ReAct 原生 tool calling 用）：每次请求 new 一个，userId 由服务端绑定（不让模型传）。
+ * 会员 / 单曲购买工具（ReAct 原生 tool calling 用）：每次请求 new 一个，userId 由服务端绑定（不让模型传）。
  *
  * <p>与 FastAPI 侧 agent/tools/pay_tool.py 的 build_pay_tools 一一对应（工具名 / 参数语义一致）：
  * <ul>
  *   <li>queryVipPackages()                      查询上架会员套餐（名称/现价/原价/有效天数/权益）</li>
  *   <li>getUserVipInfo()                        查询当前用户会员状态（是否会员/到期时间/最近套餐）</li>
  *   <li>createVipOrder(packageId?, packageName?, confirmed)  购买套餐下单：confirmed=false 只确认，true 才下单</li>
- *   <li>payVipOrder(orderNo?, confirmed)        支付订单（mock）：confirmed=false 只确认，true 才支付</li>
+ *   <li>payVipOrder(orderNo?, confirmed)        支付会员订单（mock）：confirmed=false 只确认，true 才支付</li>
+ *   <li>createMusicOrder(musicId?, songName?, confirmed)     单曲下单：confirmed=false 只确认，true 才下单</li>
+ *   <li>payMusicOrder(orderNo?, confirmed)      支付单曲订单（mock，购买后永久有效）：confirmed=false 只确认，true 才支付</li>
  * </ul>
  *
  * <p>安全约束（两步确认）：confirmed=false 只把「待确认意图」写进 {@link AgentToolContext}（5 分钟有效），不下单/不支付；
@@ -347,7 +349,246 @@ public class AgentPayTool {
         }
     }
 
-    // ==================== 会员工具的内部辅助 ====================
+
+    // ==================== 单曲购买（pay 模块，Feign 调用；两步确认；购买后永久有效） ====================
+
+    @Tool(name = "createMusicOrder", description = "购买单曲（下单，购买后永久有效）。必须先 confirmed=false 向用户确认歌曲/价格（只返回确认话术、不下单），用户明确确认后再 confirmed=true 才真正下单")
+    public String createMusicOrder(
+            @ToolParam(description = "歌曲 id（先调用 queryMusic 或让用户确认歌曲）；与 songName 二选一", required = false) Integer musicId,
+            @ToolParam(description = "歌曲名（模糊匹配；上一步只查到 1 首歌时可省略）", required = false) String songName,
+            @ToolParam(description = "用户是否已明确确认购买：第一次必须 false（只确认、不下单）；用户回复确认后再传 true", required = false) Boolean confirmed
+    ) {
+        ctx.emit("正在调用工具：createMusicOrder\n");
+        try {
+            double now = nowSeconds();
+
+            // ---------- 定位歌曲：musicId 优先，其次 songName，其次上一步唯一查询结果 ----------
+            Integer targetId = null;
+            if (musicId != null && musicId > 0) {
+                targetId = musicId;
+            } else if (songName != null && !songName.trim().isEmpty()) {
+                List<Map<String, Object>> rows = agentMapper.searchMusicByKeyword(songName.trim(), 5);
+                if (rows == null || rows.isEmpty()) {
+                    String msg = "没有找到歌曲「" + songName.trim() + "」，请先查一下想买哪首歌。";
+                    ctx.emit("· createMusicOrder → " + AgentToolContext.clip(msg, 200) + "\n");
+                    return msg;
+                }
+                if (rows.size() > 1) {
+                    StringBuilder opts = new StringBuilder();
+                    for (int i = 0; i < Math.min(rows.size(), 5); i++) {
+                        Map<String, Object> r = rows.get(i);
+                        if (opts.length() > 0) opts.append("、");
+                        opts.append(r.get("authorName")).append("《").append(r.get("songName"))
+                                .append("》(id=").append(r.get("id")).append(")");
+                    }
+                    String msg = "「" + songName.trim() + "」匹配到多首歌：" + opts + "。请向用户确认是哪一首，再用 musicId 调用。";
+                    ctx.emit("· createMusicOrder → " + AgentToolContext.clip(msg, 200) + "\n");
+                    return msg;
+                }
+                targetId = (int) longOf(rows.get(0).get("id"));
+            } else {
+                List<Long> lastIds = ctx.getLastMusicIds();
+                if (lastIds.size() == 1) {
+                    targetId = lastIds.get(0).intValue();
+                } else if (lastIds.size() > 1) {
+                    String msg = "上一步查到多首歌，请告诉我要购买哪一首（歌曲名或 id）。";
+                    ctx.emit("· createMusicOrder → " + AgentToolContext.clip(msg, 200) + "\n");
+                    return msg;
+                } else {
+                    String msg = "请告诉我要购买哪首单曲（歌曲名，或先让我查一下歌曲）。";
+                    ctx.emit("· createMusicOrder → " + AgentToolContext.clip(msg, 200) + "\n");
+                    return msg;
+                }
+            }
+
+            Map<String, Object> sale = fetchMusicSaleInfo(targetId);
+            if (sale == null) {
+                String msg = "查询歌曲失败：歌曲不存在。";
+                ctx.emit("· createMusicOrder → " + AgentToolContext.clip(msg, 200) + "\n");
+                return msg;
+            }
+            String song = sale.get("songName") == null ? "" : String.valueOf(sale.get("songName"));
+            String author = sale.get("authorName") == null ? "" : String.valueOf(sale.get("authorName"));
+            if (!isTrue(sale.get("canBuy"))) {
+                ctx.setPendingMusicOrder(null);
+                String msg = intOf(sale.get("needVip"), 0) != 1
+                        ? "《" + song + "》是免费歌曲，无需购买，直接就能听。"
+                        : "《" + song + "》暂不支持单曲购买。";
+                ctx.emit("· createMusicOrder → " + AgentToolContext.clip(msg, 200) + "\n");
+                return msg;
+            }
+
+            Map<String, Object> vipInfo = fetchVipInfo();
+            if (isTrue(vipInfo.get("isVip"))) {
+                ctx.setPendingMusicOrder(null);
+                String msg = "您已是会员，可直接播放完整版，无需购买。";
+                ctx.emit("· createMusicOrder → " + AgentToolContext.clip(msg, 200) + "\n");
+                return msg;
+            }
+            if (fetchMusicPurchased(targetId)) {
+                ctx.setPendingMusicOrder(null);
+                String msg = "你已购买过单曲《" + song + "》，无需重复购买，可以直接播放完整版。";
+                ctx.emit("· createMusicOrder → " + AgentToolContext.clip(msg, 200) + "\n");
+                return msg;
+            }
+
+            boolean isConfirmed = confirmed != null && confirmed;
+            if (!isConfirmed) {
+                Map<String, Object> pending = new LinkedHashMap<>();
+                pending.put("musicId", targetId);
+                pending.put("songName", song);
+                pending.put("price", sale.get("price"));
+                pending.put("ts", now);
+                ctx.setPendingMusicOrder(pending);
+                ctx.setPendingMusicPay(null);
+                ctx.addExecutedTool();
+                StringBuilder sb = new StringBuilder("确认购买单曲《" + song + "》吗？");
+                if (!author.isEmpty()) {
+                    sb.append("\n- 歌手：").append(author);
+                }
+                sb.append("\n- 价格：").append(money(sale.get("price"))).append(" 元");
+                sb.append("\n- 购买后永久有效，可反复播放完整版（不受会员到期影响）");
+                sb.append("\n回复「确认」我就为你下单；回复「取消」则不购买。");
+                String result = sb.toString();
+                log.info("[agent-pay-tool] createMusicOrder(确认前) musicId={} song={} price={}",
+                        targetId, song, money(sale.get("price")));
+                ctx.emit("· createMusicOrder → " + AgentToolContext.clip(result, 200) + "\n");
+                return result;
+            }
+
+            // 第二步：真正下单 —— 必须校验之前确实向用户确认过、歌曲一致且未过期
+            if (ctx.getPendingMusicOrder() == null) {
+                String reject = "还没有向用户确认过购买：请先调用 createMusicOrder(confirmed=false) 把歌曲/价格告诉用户，"
+                        + "等用户明确确认后再调用 createMusicOrder(confirmed=true)。";
+                ctx.emit("· createMusicOrder → " + AgentToolContext.clip(reject, 200) + "\n");
+                return reject;
+            }
+            if (now - tsOf(ctx.getPendingMusicOrder()) > VIP_CONFIRM_TTL_SECONDS) {
+                ctx.setPendingMusicOrder(null);
+                String reject = "这次确认已经超过 5 分钟失效了，请重新向用户确认购买。";
+                ctx.emit("· createMusicOrder → " + AgentToolContext.clip(reject, 200) + "\n");
+                return reject;
+            }
+            if (longOf(ctx.getPendingMusicOrder().get("musicId")) != targetId.longValue()) {
+                String reject = "用户确认的歌曲与本次请求不一致，请重新向用户确认要购买哪首歌。";
+                ctx.emit("· createMusicOrder → " + AgentToolContext.clip(reject, 200) + "\n");
+                return reject;
+            }
+
+            ResultEntity res = payFeignClient.createMusicOrder(userId, targetId);
+            if (res == null || !"SUCCESS".equalsIgnoreCase(res.getStatus())) {
+                String msg = res == null ? "pay 服务无响应" : (res.getMsg() == null ? "未知原因" : res.getMsg());
+                ctx.emit("· createMusicOrder → 下单失败：" + msg + "\n");
+                return "下单失败：" + msg;
+            }
+            Map<String, Object> data = AgentToolContext.asMap(res.getData());
+            Map<String, Object> orderInfo = new LinkedHashMap<>();
+            orderInfo.put("orderNo", data == null ? null : data.get("orderNo"));
+            orderInfo.put("musicId", targetId);
+            orderInfo.put("songName", data == null || data.get("songName") == null ? song : data.get("songName"));
+            orderInfo.put("price", data == null || data.get("price") == null ? sale.get("price") : data.get("price"));
+            orderInfo.put("ts", now);
+            ctx.setPendingMusicOrder(null);
+            ctx.setLastMusicOrder(orderInfo);
+            ctx.addExecutedTool();
+            log.info("[agent-pay-tool] createMusicOrder(已确认) -> orderNo={} musicId={}", orderInfo.get("orderNo"), targetId);
+            String result = "已为你下单：订单号 " + orderInfo.get("orderNo")
+                    + "，单曲《" + orderInfo.get("songName") + "》，金额 " + money(orderInfo.get("price"))
+                    + " 元，状态：待支付。回复「确认支付」我就为你支付。";
+            ctx.emit("· createMusicOrder → " + AgentToolContext.clip(result, 200) + "\n");
+            return result;
+        } catch (Exception e) {
+            log.error("[agent-pay-tool] createMusicOrder 失败", e);
+            ctx.emit("· createMusicOrder → 失败：" + e.getMessage() + "\n");
+            return "下单失败：" + e.getMessage();
+        }
+    }
+
+    @Tool(name = "payMusicOrder", description = "支付单曲订单（mock 支付，支付后永久拥有该单曲）。必须先 confirmed=false 向用户确认（只返回支付确认话术），用户明确确认后再 confirmed=true 才真正支付")
+    public String payMusicOrder(
+            @ToolParam(description = "订单号（省略时用刚创建的那笔单曲订单）", required = false) String orderNo,
+            @ToolParam(description = "用户是否已明确确认支付：第一次必须 false（只确认、不支付）；用户确认后再传 true", required = false) Boolean confirmed
+    ) {
+        ctx.emit("正在调用工具：payMusicOrder\n");
+        try {
+            String targetOrderNo = orderNo == null ? "" : orderNo.trim();
+            if (targetOrderNo.isEmpty() && ctx.getLastMusicOrder() != null && ctx.getLastMusicOrder().get("orderNo") != null) {
+                targetOrderNo = String.valueOf(ctx.getLastMusicOrder().get("orderNo"));
+            }
+            if (targetOrderNo.isEmpty()) {
+                String msg = "目前没有可支付的单曲订单：请先下单（createMusicOrder），拿到订单号后再支付。";
+                ctx.emit("· payMusicOrder → " + AgentToolContext.clip(msg, 200) + "\n");
+                return msg;
+            }
+            final String finalOrderNo = targetOrderNo;
+            Map<String, Object> orderMeta = (ctx.getLastMusicOrder() != null && finalOrderNo.equals(String.valueOf(ctx.getLastMusicOrder().get("orderNo"))))
+                    ? ctx.getLastMusicOrder() : new LinkedHashMap<>();
+            boolean isConfirmed = confirmed != null && confirmed;
+            double now = nowSeconds();
+
+            if (!isConfirmed) {
+                Map<String, Object> pending = new LinkedHashMap<>();
+                pending.put("orderNo", finalOrderNo);
+                pending.put("ts", now);
+                ctx.setPendingMusicPay(pending);
+                ctx.addExecutedTool();
+                StringBuilder sb = new StringBuilder("确认支付单曲订单 " + finalOrderNo + " 吗？");
+                if (orderMeta.get("songName") != null) {
+                    sb.append("\n- 单曲：《").append(orderMeta.get("songName")).append("》");
+                }
+                if (orderMeta.get("price") != null) {
+                    sb.append("\n- 金额：").append(money(orderMeta.get("price"))).append(" 元");
+                }
+                sb.append("\n确认后我会调用 mock 支付，购买后永久有效。");
+                String result = sb.toString();
+                log.info("[agent-pay-tool] payMusicOrder(确认前) orderNo={}", finalOrderNo);
+                ctx.emit("· payMusicOrder → " + AgentToolContext.clip(result, 200) + "\n");
+                return result;
+            }
+
+            if (ctx.getPendingMusicPay() == null) {
+                String reject = "还没有向用户确认过支付：请先调用 payMusicOrder(confirmed=false) 把订单号/金额告诉用户，"
+                        + "等用户明确确认后再调用 payMusicOrder(confirmed=true)。";
+                ctx.emit("· payMusicOrder → " + AgentToolContext.clip(reject, 200) + "\n");
+                return reject;
+            }
+            if (now - tsOf(ctx.getPendingMusicPay()) > VIP_CONFIRM_TTL_SECONDS) {
+                ctx.setPendingMusicPay(null);
+                String reject = "这次支付确认已经超过 5 分钟失效了，请重新向用户确认支付。";
+                ctx.emit("· payMusicOrder → " + AgentToolContext.clip(reject, 200) + "\n");
+                return reject;
+            }
+            if (!finalOrderNo.equals(String.valueOf(ctx.getPendingMusicPay().get("orderNo")))) {
+                String reject = "用户确认支付的订单与本次请求不一致，请重新向用户确认订单号。";
+                ctx.emit("· payMusicOrder → " + AgentToolContext.clip(reject, 200) + "\n");
+                return reject;
+            }
+
+            ResultEntity res = payFeignClient.payMusicOrder(userId, finalOrderNo);
+            if (res == null || !"SUCCESS".equalsIgnoreCase(res.getStatus())) {
+                String msg = res == null ? "pay 服务无响应" : (res.getMsg() == null ? "未知原因" : res.getMsg());
+                ctx.emit("· payMusicOrder → 支付失败：" + msg + "\n");
+                return "支付失败：" + msg;
+            }
+            Map<String, Object> data = AgentToolContext.asMap(res.getData());
+            ctx.setPendingMusicPay(null);
+            ctx.setLastMusicOrder(null);
+            ctx.addExecutedTool();
+            String song = data != null && data.get("songName") != null
+                    ? String.valueOf(data.get("songName"))
+                    : (orderMeta.get("songName") == null ? "" : String.valueOf(orderMeta.get("songName")));
+            log.info("[agent-pay-tool] payMusicOrder(已确认) -> orderNo={} song={}", finalOrderNo, song);
+            String result = "支付成功！单曲《" + song + "》已购买，永久有效，现在可以播放完整版了。";
+            ctx.emit("· payMusicOrder → " + AgentToolContext.clip(result, 200) + "\n");
+            return result;
+        } catch (Exception e) {
+            log.error("[agent-pay-tool] payMusicOrder 失败", e);
+            ctx.emit("· payMusicOrder → 失败：" + e.getMessage() + "\n");
+            return "支付失败：" + e.getMessage();
+        }
+    }
+
+    // ==================== 会员/单曲工具的内部辅助 ====================
 
     private static final long VIP_CONFIRM_TTL_SECONDS = 300;
     private static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -463,5 +704,35 @@ public class AgentPayTool {
         }
         Map<String, Object> map = AgentToolContext.asMap(res.getData());
         return map == null ? new LinkedHashMap<>() : map;
+    }
+
+    /** 单曲售卖信息（pay 模块 getMusicSaleInfo；失败/异常返回 null） */
+    private Map<String, Object> fetchMusicSaleInfo(int musicId) {
+        if (payFeignClient == null) {
+            return null;
+        }
+        ResultEntity res = payFeignClient.getMusicSaleInfo(musicId);
+        if (res == null || !"SUCCESS".equalsIgnoreCase(res.getStatus())) {
+            return null;
+        }
+        return AgentToolContext.asMap(res.getData());
+    }
+
+    /** 是否已购买该单曲（pay 模块 isMusicPurchased；失败按未购买处理） */
+    private boolean fetchMusicPurchased(int musicId) {
+        if (payFeignClient == null) {
+            return false;
+        }
+        try {
+            ResultEntity res = payFeignClient.isMusicPurchased(userId, musicId);
+            if (res == null || !"SUCCESS".equalsIgnoreCase(res.getStatus())) {
+                return false;
+            }
+            Map<String, Object> data = AgentToolContext.asMap(res.getData());
+            return data != null && isTrue(data.get("isPurchased"));
+        } catch (Exception e) {
+            log.warn("[agent-pay-tool] 查询已购单曲失败: {}", e.getMessage());
+            return false;
+        }
     }
 }

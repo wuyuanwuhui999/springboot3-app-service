@@ -1,11 +1,15 @@
 package com.player.pay.mapper;
 
+import com.player.pay.entity.MusicOrderEntity;
+import com.player.pay.entity.MusicSaleInfoEntity;
+import com.player.pay.entity.UserMusicPurchaseEntity;
 import com.player.pay.entity.UserVipEntity;
 import com.player.pay.entity.VipOrderEntity;
 import com.player.pay.entity.VipPackageEntity;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
 
@@ -52,4 +56,58 @@ public interface PayMapper {
 
     /** 更新用户会员记录（到期时间 / 最近套餐 / 最近订单） */
     int updateUserVip(UserVipEntity vip);
+
+    // ==================== 单曲购买（music_order 订单 + user_music_purchase 权益） ====================
+
+    /** 歌曲售卖信息（只读 music 表：歌名 / 歌手 / 封面 / need_vip / price） */
+    MusicSaleInfoEntity getMusicSaleInfo(@Param("musicId") Integer musicId);
+
+    /** 新增单曲订单（待支付） */
+    int insertMusicOrder(MusicOrderEntity order);
+
+    /** 按订单号查单曲订单 */
+    MusicOrderEntity getMusicOrderByNo(@Param("orderNo") String orderNo);
+
+    /** 查同一用户同一首歌的待支付订单（有则不允许再下单） */
+    MusicOrderEntity getPendingMusicOrder(@Param("userId") String userId, @Param("musicId") Integer musicId);
+
+    /** 锁住订单行（SELECT ... FOR UPDATE），避免并发支付重复写权益 */
+    MusicOrderEntity lockMusicOrder(@Param("orderNo") String orderNo);
+
+    /** 单曲订单 待支付 -> 已支付（幂等：只更新 pay_status=0 的行，返回受影响行数） */
+    int markMusicOrderPaid(@Param("orderNo") String orderNo,
+                           @Param("payType") String payType,
+                           @Param("transactionId") String transactionId);
+
+    /** 取消待支付单曲订单（待支付 -> 已取消 2，返回受影响行数） */
+    int cancelMusicOrder(@Param("orderNo") String orderNo, @Param("userId") String userId);
+
+    /** 我的单曲订单列表（payStatus 可空 = 查全部，按下单时间倒序分页） */
+    List<MusicOrderEntity> listMusicOrders(@Param("userId") String userId,
+                                           @Param("payStatus") Integer payStatus,
+                                           @Param("offset") int offset,
+                                           @Param("pageSize") int pageSize);
+
+    /** 我的单曲订单总数（payStatus 可空） */
+    int countMusicOrders(@Param("userId") String userId, @Param("payStatus") Integer payStatus);
+
+    /** 写入已购权益（INSERT IGNORE：唯一键 (user_id, music_id) 兜底幂等） */
+    int insertMusicPurchase(@Param("userId") String userId,
+                            @Param("musicId") Integer musicId,
+                            @Param("orderNo") String orderNo,
+                            @Param("price") BigDecimal price);
+
+    /** 查用户是否已购某首单曲（没买返回 null） */
+    UserMusicPurchaseEntity getMusicPurchase(@Param("userId") String userId, @Param("musicId") Integer musicId);
+
+    /** 我的已购单曲列表（JOIN music / music_order 带出歌曲信息，按购买时间倒序分页） */
+    List<UserMusicPurchaseEntity> listMusicPurchases(@Param("userId") String userId,
+                                                     @Param("offset") int offset,
+                                                     @Param("pageSize") int pageSize);
+
+    /** 已购单曲总数 */
+    int countMusicPurchases(@Param("userId") String userId);
+
+    /** 批量查已购的歌曲 id（订单列表里标记 isPurchased 用） */
+    List<Integer> selectPurchasedMusicIds(@Param("userId") String userId, @Param("musicIds") List<Integer> musicIds);
 }

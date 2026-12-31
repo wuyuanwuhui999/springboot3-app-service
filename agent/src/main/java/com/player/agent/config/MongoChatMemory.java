@@ -155,8 +155,9 @@ public class MongoChatMemory implements ChatMemory {
             if (favorite != null) {
                 result.put("last_favorite_name", favorite);
             }
-            // 会员购买：待确认的下单/支付、刚创建的订单（跨轮次确认用）
-            for (String key : List.of("pending_vip_order", "pending_vip_pay", "last_vip_order")) {
+            // 会员/单曲购买：待确认的下单/支付、刚创建的订单（跨轮次确认用）
+            for (String key : List.of("pending_vip_order", "pending_vip_pay", "last_vip_order",
+                    "pending_music_order", "pending_music_pay", "last_music_order")) {
                 Object value = doc.get(key);
                 if (value != null) {
                     result.put(key, value);
@@ -174,7 +175,8 @@ public class MongoChatMemory implements ChatMemory {
      * 保存本轮结束后的工具上下文（upsert）。
      *
      * <p>context 字段与 FastAPI 侧 {@code agent_context:{userId}:{chatId}} 文档一致：
-     * last_music_ids / last_favorite_name / pending_vip_order / pending_vip_pay / last_vip_order。
+     * last_music_ids / last_favorite_name / pending_vip_order / pending_vip_pay / last_vip_order /
+     * pending_music_order / pending_music_pay / last_music_order。
      */
     public void saveToolContext(String userId, String chatId, Map<String, Object> context) {
         if (userId == null || chatId == null) {
@@ -190,6 +192,9 @@ public class MongoChatMemory implements ChatMemory {
                     .set("pending_vip_order", ctx.get("pending_vip_order"))
                     .set("pending_vip_pay", ctx.get("pending_vip_pay"))
                     .set("last_vip_order", ctx.get("last_vip_order"))
+                    .set("pending_music_order", ctx.get("pending_music_order"))
+                    .set("pending_music_pay", ctx.get("pending_music_pay"))
+                    .set("last_music_order", ctx.get("last_music_order"))
                     .set("update_time", new Date());
             mongoTemplate.upsert(new Query(Criteria.where("_id").is(toolContextId(userId, chatId))), update, COLLECTION);
             log.debug("已保存 ReAct 工具上下文 - 会话: {}, 字段: {}", toolContextId(userId, chatId), ctx.keySet());

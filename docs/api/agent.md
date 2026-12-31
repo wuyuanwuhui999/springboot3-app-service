@@ -133,8 +133,8 @@
 
 | 端 | 实现 | 说明 |
 |----|------|------|
-| FastAPI | langgraph ReAct：`agent/graph/react_agent.py`（编排：`bind_tools` + `ToolNode` + `StateGraph`，依赖 `requirements.txt` 里的 `langgraph==1.2.11`）+ `agent/graph/react_context.py`（上下文）+ `agent/tools/music_tool.py`（7 个音乐工具）+ `agent/tools/pay_tool.py`（4 个会员工具） | 图：`agent → tools → agent …` 直到模型不再发 tool_calls；步数上限 `MAX_TOOL_STEPS = 5`，达到后不再绑工具强制收尾；**模型不支持 tool calling 时直接返回「当前模型不支持工具调用」提示，不再回落旧路径** |
-| Spring | Spring AI 原生 tool calling：`AgentMusicTool`（6 个音乐 `@Tool`）+ `AgentPayTool`（4 个会员 `@Tool`），共用 `AgentToolContext`（上下文/进度），`AgentUtils.handleToolIntent` 里 `chatClient.prompt().tools(musicTools, payTools)` | `ChatModel` 内部自动循环（模型 → 执行 tool_calls → 结果回填模型 …）直到模型不再调用工具；1.1.x 没有内置步数上限，靠提示词（最多 5 步）约束 |
+| FastAPI | langgraph ReAct：`agent/graph/react_agent.py`（编排：`bind_tools` + `ToolNode` + `StateGraph`，依赖 `requirements.txt` 里的 `langgraph==1.2.11`）+ `agent/graph/react_context.py`（上下文）+ `agent/tools/music_tool.py`（7 个音乐工具）+ `agent/tools/pay_tool.py`（6 个会员/单曲购买工具） | 图：`agent → tools → agent …` 直到模型不再发 tool_calls；步数上限 `MAX_TOOL_STEPS = 5`，达到后不再绑工具强制收尾；**模型不支持 tool calling 时直接返回「当前模型不支持工具调用」提示，不再回落旧路径** |
+| Spring | Spring AI 原生 tool calling：`AgentMusicTool`（6 个音乐 `@Tool`）+ `AgentPayTool`（6 个会员/单曲购买 `@Tool`），共用 `AgentToolContext`（上下文/进度），`AgentUtils.handleToolIntent` 里 `chatClient.prompt().tools(musicTools, payTools)` | `ChatModel` 内部自动循环（模型 → 执行 tool_calls → 结果回填模型 …）直到模型不再调用工具；1.1.x 没有内置步数上限，靠提示词（最多 5 步）约束 |
 
 > 模型要求：必须是支持 tool calling 的模型（`chat_model` 表里如 `qwen3.5:9b` / `qwen3.8:27b` / `llama3.1:8b` / `deepseek-v4-flash` / `qwen-plus`）。
 
@@ -153,6 +153,8 @@
 | getUserVipInfo | 查询当前用户会员状态（是否会员 / 到期时间 / 最近套餐） | 无 | 复用 pay 模块 `getUserVipInfo` |
 | createVipOrder | 购买套餐下单；**`confirmed=false` 只返回确认话术、不下单**，用户确认后 `confirmed=true` 才真正下单 | `packageId` / `packageName`（二选一）、`confirmed`（默认 false） | 复用 pay 模块 `createVipOrder` |
 | payVipOrder | 支付订单（mock）；**`confirmed=false` 只返回支付确认话术**，用户确认后 `confirmed=true` 才真正支付 | `orderNo`（可省略，用刚创建的订单）、`confirmed`（默认 false） | 复用 pay 模块 `payVipOrder` |
+| createMusicOrder | 购买单曲下单（**永久有效**）；**`confirmed=false` 只返回确认话术、不下单**，用户确认后 `confirmed=true` 才真正下单 | `musicId` / `songName`（二选一，可省略=上一步唯一查到的歌）、`confirmed`（默认 false） | 复用 pay 模块 `getMusicSaleInfo` / `isMusicPurchased` / `createMusicOrder` |
+| payMusicOrder | 支付单曲订单（mock）；**`confirmed=false` 只返回支付确认话术**，用户确认后 `confirmed=true` 才真正支付（买到永久播放权） | `orderNo`（可省略，用刚创建的单曲订单）、`confirmed`（默认 false） | 复用 pay 模块 `payMusicOrder` |
 
 说明：
 
@@ -172,6 +174,9 @@
 | `pendingVipOrder` | `createVipOrder(confirmed=false)` 写入 | 待确认的下单（5 分钟内有效；`confirmed=true` 时校验） |
 | `pendingVipPay` | `payVipOrder(confirmed=false)` 写入 | 待确认的支付（5 分钟内有效；`confirmed=true` 时校验） |
 | `lastVipOrder` | `createVipOrder(confirmed=true)` 成功后写入 | 刚创建的订单（`payVipOrder` 省略 `orderNo` 时使用） |
+| `pendingMusicOrder` | `createMusicOrder(confirmed=false)` 写入 | 待确认的单曲下单（5 分钟内有效；`confirmed=true` 时校验 musicId 一致） |
+| `pendingMusicPay` | `payMusicOrder(confirmed=false)` 写入 | 待确认的单曲支付（5 分钟内有效；`confirmed=true` 时校验订单号一致） |
+| `lastMusicOrder` | `createMusicOrder(confirmed=true)` 成功后写入 | 刚创建的单曲订单（`payMusicOrder` 省略 `orderNo` 时使用） |
 
 - 例：先 `queryMusic("dj")`，再 `addMusicToFavorite()`（**参数全省略**）→ 把刚查到的歌加进刚创建的收藏夹；
 - 用户明确指名歌曲 / 歌手 / 收藏夹时，模型照原话传参，不依赖上下文。
@@ -214,6 +219,35 @@
 - 套餐名称模糊匹配：精确同名 1 个 → 直接用；命中多个 → 返回候选列表让模型先问用户；命中 0 个 → 返回可选项；
 - 用户说「取消 / 不买了 / 算了」→ prompt 要求不下单（上下文里的待确认记录 5 分钟后自动失效）；
 - 用户确认购买后，回复里会引导「是否需要现在支付」；只下单未支付时提醒「订单待支付，可在会员中心支付」。
+
+### 单曲购买（createMusicOrder / payMusicOrder，同样两步确认）
+
+单曲购买同样复用 pay 模块（FastAPI `PayService`；Spring `PayFeignClient`），价格/歌名全部来自 DB（`music.price` / `music.song_name`），模型不能传金额。
+
+```
+用户：我想单独买《潮湿的心》这首歌
+ → createMusicOrder(songName="潮湿的心", confirmed=false)   ← 只写 pending_music_order，不下单
+ → 回复：确认购买单曲《潮湿的心》吗？歌手：Billy；价格：3.00 元；购买后永久有效…
+        回复「确认」我就为你下单；回复「取消」则不购买。
+
+用户：确认
+ → createMusicOrder(confirmed=true)   ← 校验待确认记录未过期 + musicId 一致 → 调 pay.createMusicOrder
+ → 回复：已为你下单：订单号 MO...，单曲《潮湿的心》，金额 3.00 元，状态：待支付。回复「确认支付」我就为你支付。
+
+用户：确认支付
+ → payMusicOrder(confirmed=false) → 确认话术（订单号/单曲/金额）
+ → payMusicOrder(confirmed=true)  ← 校验未过期 + 订单号一致 → 调 pay.payMusicOrder（mock 支付）
+ → 回复：支付成功！单曲《潮湿的心》已购买，永久有效，现在可以播放完整版了。
+```
+
+服务端硬约束（与会员购买同一套）：
+
+- 有效会员不能买单曲 → 直接返回「您已是会员，可直接播放完整版，无需购买」；
+- 已购（`user_music_purchase` 有记录）→「你已购买过单曲《…》，无需重复购买…」；
+- 免费歌 / 未设价 → 直接说明无需购买 / 暂不支持单曲购买；
+- 同一首歌已有待支付订单 → pay 模块拦截并返回「您有未支付订单（订单号）…」；
+- 歌曲定位：`musicId` > `songName`（模糊；多首命中返回候选让模型确认）> 上一步唯一查询结果（`lastMusicIds` 只要 1 首）；多首则要求模型先确认是哪一首；
+- 上下文里 `pending_music_order` / `pending_music_pay` / `last_music_order` 与 FastAPI 端同名字段，跨轮次持久化（Mongo `agent_context:{user_id}:{chat_id}`）。
 
 
 ### FastAPI 与 Spring 的路径差异

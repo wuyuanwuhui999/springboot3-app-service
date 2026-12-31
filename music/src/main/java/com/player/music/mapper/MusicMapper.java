@@ -164,4 +164,7 @@ public interface MusicMapper {
 
     /** 查用户的会员记录（user_vip，一人一条；没有记录返回 null） */
     UserVipEntity getUserVip(@Param("userId") String userId);
+
+    /** 批量查用户已购买的单曲 id（user_music_purchase，单曲购买永久有效；掩码时已购的歌也放行） */
+    List<Integer> selectPurchasedMusicIds(@Param("userId") String userId, @Param("musicIds") List<Integer> musicIds);
 }

@@ -818,6 +818,7 @@ CREATE TABLE `music` (
   `label` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '标签',
   `lyrics` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci COMMENT '歌词',
   `need_vip` tinyint NOT NULL DEFAULT '0' COMMENT '是否需要会员：1=会员专享 0=免费',
+  `price` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '单曲价格（元）；0=不单卖，need_vip=1 且 price>0 才允许单曲购买',
   `duration` int NOT NULL DEFAULT '0' COMMENT '歌曲总时长（秒）',
   `local_preview_url` varchar(255) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '本地试听地址（非会员播放这个）',
   PRIMARY KEY (`id`) USING BTREE,
@@ -1387,3 +1388,44 @@ CREATE TABLE `vip_package` (
   PRIMARY KEY (`id`),
   KEY `idx_status_sort` (`status`,`sort`)
 ) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='音乐会员套餐表';
+
+-- ----------------------------
+-- Table structure for music_order
+-- ----------------------------
+DROP TABLE IF EXISTS `music_order`;
+CREATE TABLE `music_order` (
+  `id` int NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `order_no` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '订单号（唯一，业务生成：MO+yyyyMMddHHmmss+4位随机）',
+  `user_id` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '用户ID',
+  `music_id` int NOT NULL COMMENT '歌曲ID（music.id）',
+  `song_name` varchar(255) COLLATE utf8mb4_general_ci NOT NULL COMMENT '歌曲名快照',
+  `author_name` varchar(255) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '歌手名快照',
+  `cover` varchar(255) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '封面快照',
+  `price` decimal(10,2) NOT NULL COMMENT '支付金额快照（元）',
+  `pay_status` tinyint NOT NULL DEFAULT '0' COMMENT '支付状态：0=待支付 1=已支付 2=已取消 3=已退款（本项目不支持退款）',
+  `pay_type` varchar(16) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '支付方式：alipay/wechat/mock',
+  `pay_time` datetime DEFAULT NULL COMMENT '支付时间',
+  `transaction_id` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '第三方交易号（对账用）',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_music_order_no` (`order_no`),
+  KEY `idx_music_order_user` (`user_id`,`pay_status`,`create_time`),
+  KEY `idx_music_order_music` (`music_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='单曲订单表（pay 模块，含歌曲与价格快照）';
+
+-- ----------------------------
+-- Table structure for user_music_purchase
+-- ----------------------------
+DROP TABLE IF EXISTS `user_music_purchase`;
+CREATE TABLE `user_music_purchase` (
+  `id` int NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `user_id` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '用户ID',
+  `music_id` int NOT NULL COMMENT '歌曲ID（music.id）',
+  `order_no` varchar(64) COLLATE utf8mb4_general_ci NOT NULL COMMENT '关联订单号（music_order.order_no）',
+  `price` decimal(10,2) NOT NULL COMMENT '成交价快照（元）',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '购买时间（永久有效）',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_music` (`user_id`,`music_id`),
+  KEY `idx_ump_music` (`music_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='用户已购单曲（权益表，一人一歌一条，永久有效）';

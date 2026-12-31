@@ -48,4 +48,71 @@ public class PayController {
     ) {
         return payService.payVipOrder(userId, orderNo);
     }
+
+    // ==================== 单曲购买（music_order 订单 + user_music_purchase 权益，永久有效） ====================
+
+    // 单曲售卖信息（购买弹窗 / agent 确认话术用，不依赖用户身份）
+    @GetMapping("/pay/getMusicSaleInfo")
+    public ResultEntity getMusicSaleInfo(
+            @RequestParam(name = "musicId", required = true) int musicId
+    ) {
+        return payService.getMusicSaleInfo(musicId);
+    }
+
+    // 创建单曲订单（待支付）
+    @PostMapping("/pay/createMusicOrder")
+    public ResultEntity createMusicOrder(
+            @RequestParam(name = "musicId", required = true) int musicId,
+            @RequestHeader("X-User-Id") String userId
+    ) {
+        return payService.createMusicOrder(userId, musicId);
+    }
+
+    // 支付单曲订单（mock 支付）并写入已购权益（永久有效）
+    @PostMapping("/pay/payMusicOrder")
+    public ResultEntity payMusicOrder(
+            @RequestParam(name = "orderNo", required = true) String orderNo,
+            @RequestHeader("X-User-Id") String userId
+    ) {
+        return payService.payMusicOrder(userId, orderNo);
+    }
+
+    // 取消待支付的单曲订单
+    @PostMapping("/pay/cancelMusicOrder")
+    public ResultEntity cancelMusicOrder(
+            @RequestParam(name = "orderNo", required = true) String orderNo,
+            @RequestHeader("X-User-Id") String userId
+    ) {
+        return payService.cancelMusicOrder(userId, orderNo);
+    }
+
+    // 我的单曲订单列表（payStatus 可选：0=待支付 1=已支付 2=已取消）
+    @GetMapping("/pay/getMusicOrderList")
+    public ResultEntity getMusicOrderList(
+            @RequestParam(name = "pageNum", required = false, defaultValue = "1") int pageNum,
+            @RequestParam(name = "pageSize", required = false, defaultValue = "20") int pageSize,
+            @RequestParam(name = "payStatus", required = false) Integer payStatus,
+            @RequestHeader("X-User-Id") String userId
+    ) {
+        return payService.getMusicOrderList(userId, payStatus, pageNum, pageSize);
+    }
+
+    // 我已购的单曲列表（按购买时间倒序分页）
+    @GetMapping("/pay/getMusicPurchaseList")
+    public ResultEntity getMusicPurchaseList(
+            @RequestParam(name = "pageNum", required = false, defaultValue = "1") int pageNum,
+            @RequestParam(name = "pageSize", required = false, defaultValue = "20") int pageSize,
+            @RequestHeader("X-User-Id") String userId
+    ) {
+        return payService.getMusicPurchaseList(userId, pageNum, pageSize);
+    }
+
+    // 单曲是否已购买（详情页 / 播放页判断用）
+    @GetMapping("/pay/isMusicPurchased")
+    public ResultEntity isMusicPurchased(
+            @RequestParam(name = "musicId", required = true) int musicId,
+            @RequestHeader("X-User-Id") String userId
+    ) {
+        return payService.isMusicPurchased(userId, musicId);
+    }
 }

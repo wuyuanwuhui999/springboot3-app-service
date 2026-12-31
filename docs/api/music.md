@@ -447,7 +447,7 @@
 - 入参：`X-User-Id`（Header）+ Query：`pageNum`（页码，从 1 开始，默认 1）、`pageSize`（每页数量，默认 10，上限 500）
 - 排序：`music_play_stat.play_count DESC`，并列时 `music.create_time ASC`、`music.id ASC`（保证翻页不重复）
 - 出参：ResultEntity，data 为音乐列表（每首含 `isLike`；**列表不返回播放地址**），`total` 为总条数（与列表同一套 JOIN 的 `COUNT(*)`）
-- 说明：非会员访问会员歌曲（`needVip=1`）时按 B 方案掩码（`localPlayUrl=null`、`localPreviewUrl` 试听地址、`isPreview=true`）；`playUrl` 永不返回；播放地址请用 `getMusicDetail`
+- 说明：非会员（且未购买该单曲）访问会员歌曲（`needVip=1`）时按 B 方案掩码（`localPlayUrl=null`、`localPreviewUrl` 试听地址、`isPreview=true`）；`playUrl` 永不返回；播放地址请用 `getMusicDetail`
 - 出参示例：
 ```json
 {
@@ -470,18 +470,21 @@
 | local_preview_url | varchar(255) | 本地试听地址（非会员播放这个） |
 | duration | int | 歌曲总时长（秒），前端直接读，不用解析音频 |
 
-**接口返回规则（B 方案：`localPlayUrl` 只在"当前用户有权播完整版"时才有值）**：
+**接口返回规则（B 方案：`localPlayUrl` 只在"当前用户有权播完整版"时才有值；单曲购买 2026-12 新增）**：
 
 | 用户 | 歌曲 | localPlayUrl | localPreviewUrl | isPreview | needVip |
 |------|------|--------------|-----------------|-----------|---------|
 | 会员 | 任意 | 完整地址 | 试听地址（原样返回，可空） | 不返回 | 0 或 1 |
+| 非会员但**已购买该单曲**（`user_music_purchase`，永久有效） | need_vip=1 | 完整地址 | 试听地址（原样返回，可空） | 不返回 | 1 |
 | 非会员 | need_vip=0（免费） | 完整地址 | 同上 | 不返回 | 0 |
-| 非会员 | need_vip=1（会员） | **null** | 试听地址 | true | 1 |
+| 非会员 | need_vip=1（未购买） | **null** | 试听地址 | true | 1 |
 
-前端判断：`localPlayUrl` 为空 → 播 `localPreviewUrl`（试听），并弹「开通会员」提示。
+前端判断：`localPlayUrl` 为空 → 播 `localPreviewUrl`（试听），并弹「开通会员 / 单曲购买」提示。
+用户已购买单曲后调 `getMusicDetail` 就能拿到完整 `localPlayUrl`（永久有效，不受会员到期影响）。
 
 - **`playUrl`（第三方远程播放地址，可能失效）任何接口都不返回**，播放地址只用本地服务器地址（`localPlayUrl` / `localPreviewUrl`）。
 - 会员判断来源：`user_vip` 表，`is_forever=1` 或 `expire_time > now()` 即为有效会员；无记录/已过期均按非会员处理。
+- 单曲购买来源：`user_music_purchase` 表（`(user_id, music_id)` 唯一，**永久有效**）；非会员时批量查一次已购（只查列表里 need_vip=1 的歌），已购的歌曲不掩码。
 - 分类列表（`getMusicListByCategoryId`）与搜索（`searchMusic`）**不返回** `localPlayUrl` / `localPreviewUrl`，播放地址统一走 `getMusicDetail`
 - 覆盖接口：所有返回音乐对象的接口（搜索、按分类、按歌手、播放记录、点赞、收藏夹音乐、推荐音乐、多条件查询、智能搜索）以及 agent 的 `<music>` 标签（`localPlayUrl` / `localPreviewUrl` 同样按会员状态下发，并带 `needVip` / `duration` / `isPreview`）。
 - 列表里没有 `need_vip=1` 的歌曲时不会查会员表（零额外查询）。
@@ -489,6 +492,7 @@
 - `duration` 由 `test/update_music_duration.py` 批量从本地音频文件（ffprobe）回填（FastAPI 项目 `test/` 目录，手动执行）。
 
 **会员相关表**（`vip_package` / `vip_order` / `user_vip`）与会员套餐/下单/支付接口（`getVipPackageList` / `getUserVipInfo` / `createVipOrder` / `payVipOrder`）都在 **pay 模块**，见 [pay.md](./pay.md)；本模块只读 `user_vip` 判断能否下发完整播放地址。
+**单曲购买**的表（`music_order` / `user_music_purchase`）与接口（`getMusicSaleInfo` / `createMusicOrder` / `payMusicOrder` / `cancelMusicOrder` / `getMusicOrderList` / `getMusicPurchaseList` / `isMusicPurchased`）也都在 **pay 模块**，见 [pay.md](./pay.md)；售价在 `music.price` 列（0=不单卖）；本模块只读 `user_music_purchase` 判断已购单曲能否下发完整播放地址。
 `music_vip_song` 表与 `music.permission` 字段已删除（改用 `music` 表上的 `need_vip` / `local_preview_url`）。
 
 
@@ -505,9 +509,11 @@
 |------|------|--------------|-----------------|-----------|
 | need_vip=0（免费） | 任意 | 完整地址 | 试听地址（可空） | 不返回 |
 | need_vip=1（会员） | 有效会员（`user_vip`：`is_forever=1` 或 `expire_time > now()`） | 完整地址 | 试听地址（可空） | 不返回 |
-| need_vip=1（会员） | 非会员 / 未登录 | **null** | 试听地址（可能为 null） | true |
+| need_vip=1（会员） | 非会员但已购买该单曲（`user_music_purchase`，永久有效） | 完整地址 | 试听地址（可空） | 不返回 |
+| need_vip=1（会员） | 非会员 / 未登录且未购买 | **null** | 试听地址（可能为 null） | true |
 
-前端逻辑：`localPlayUrl` 为空 → 用 `localPreviewUrl` 播放试听，并弹购买会员提示（`needVip=1 && !localPlayUrl`）。
+前端逻辑：`localPlayUrl` 为空 → 用 `localPreviewUrl` 播放试听，并弹购买提示（`needVip=1 && !localPlayUrl`）：
+可开通会员，或用 `getMusicSaleInfo` 查价后单曲购买（`createMusicOrder` → `payMusicOrder`，永久有效，见 [pay.md](./pay.md)）。
 若两个都为 null（会员歌且还没生成试听文件）→ 提示需要会员并禁用播放。
 
 歌曲不存在时返回 `status=FAIL, msg="歌曲不存在"`。
@@ -618,6 +624,7 @@
 | local_play_url | varchar(255) | 是 |  | 本地播放地址（完整地址） |
 | local_preview_url | varchar(255) | 是 |  | 本地试听地址（非会员播放这个） |
 | need_vip | tinyint | 否 |  | 是否需要会员：1=会员专享 0=免费 |
+| price | decimal(10,2) | 否 | 0.00 | 单曲价格（元，2026-12 新增）；0=不单卖，`need_vip=1 且 price>0` 才允许单曲购买 |
 | duration | int | 否 |  | 歌曲总时长（秒） |
 | source_name | varchar(255) | 是 |  | 播放源 |
 | source_url | varchar(1000) | 是 |  | 播放地址 |

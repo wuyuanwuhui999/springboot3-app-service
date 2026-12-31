@@ -358,7 +358,8 @@ public class AgentUtils {
             log.info("进入工具调用阶段（原生 tool calling，多步自动循环） - 用户: {}, 会话: {}, prompt: {}, 上一轮上下文: {}",
                     params.getUserId(), params.getChatId(), params.getPrompt(), toolContext);
             log.info("可用工具（音乐）: queryMusic/createFavoriteDirectory/addMusicToFavorite/deleteFavoriteDirectory/renameFavoriteDirectory/shareMusicToCircle"
-                    + "；（会员）: queryVipPackages/getUserVipInfo/createVipOrder/payVipOrder");
+                    + "；（会员）: queryVipPackages/getUserVipInfo/createVipOrder/payVipOrder"
+                    + "；（单曲购买）: createMusicOrder/payMusicOrder");
 
             // 一次请求一个上下文，音乐工具与会员工具共用：工具间数据传递 / 进度输出 / 执行计数都在里面
             toolCtx = new AgentToolContext(params.getUserId(), toolContext, msg -> progress.tryEmitNext(msg));

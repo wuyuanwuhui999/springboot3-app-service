@@ -26,9 +26,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.List;
 
@@ -65,6 +67,60 @@ public class MusiceService implements IMusicService {
     }
 
     /**
+     * 当前用户是否已购买某首单曲（user_music_purchase，永久有效；查询失败按未购买处理，宁可多给试听）。
+     */
+    private boolean isPurchased(String userId, Long musicId) {
+        if (musicId == null) {
+            return false;
+        }
+        int id = musicId.intValue();
+        return purchasedMusicIds(userId, java.util.Collections.singletonList(id)).contains(id);
+    }
+
+    /**
+     * 批量查列表里 needVip=1 的歌中，用户已经购买的单曲 id（一次 SQL；查询失败按都没买处理）。
+     */
+    private Set<Integer> purchasedIdsInList(String userId, List<MusicEntity> list) {
+        Set<Integer> purchased = new HashSet<>();
+        if (userId == null || userId.trim().isEmpty() || list == null || list.isEmpty()) {
+            return purchased;
+        }
+        List<Integer> needIds = new ArrayList<>();
+        for (MusicEntity m : list) {
+            if (m != null && Integer.valueOf(1).equals(m.getNeedVip()) && m.getId() != null
+                    && !needIds.contains(m.getId())) {
+                needIds.add(m.getId().intValue());
+            }
+        }
+        if (needIds.isEmpty()) {
+            return purchased;
+        }
+        try {
+            return purchasedMusicIds(userId, needIds);
+        } catch (Exception e) {
+            log.warn("批量查询已购单曲失败，按未购买处理: {}", e.getMessage());
+            return purchased;
+        }
+    }
+
+    /** 按 musicId 列表查已购的歌曲 id（一次 SQL；查询失败按都没买处理） */
+    private Set<Integer> purchasedMusicIds(String userId, List<Integer> musicIds) {
+        Set<Integer> purchased = new HashSet<>();
+        if (userId == null || userId.trim().isEmpty() || musicIds == null || musicIds.isEmpty()) {
+            return purchased;
+        }
+        try {
+            List<Integer> rows = musicMapper.selectPurchasedMusicIds(userId, musicIds);
+            if (rows != null) {
+                purchased.addAll(rows);
+            }
+        } catch (Exception e) {
+            log.warn("查询已购单曲失败，按未购买处理: {}", e.getMessage());
+        }
+        return purchased;
+    }
+
+    /**
      * 分类列表 / 搜索列表不返回播放地址（localPlayUrl、playUrl 置空 -> @JsonInclude(NON_NULL) 序列化时省略）。
      * 播放地址统一由 getMusicDetail（按歌曲 id + 会员身份）下发。
      */
@@ -90,7 +146,7 @@ public class MusiceService implements IMusicService {
         if (music == null) {
             return ResultUtil.fail(null, "歌曲不存在");
         }
-        if (Integer.valueOf(1).equals(music.getNeedVip()) && !isVip(userId)) {
+        if (Integer.valueOf(1).equals(music.getNeedVip()) && !isVip(userId) && !isPurchased(userId, music.getId())) {
             VipMaskUtils.maskOne(music);
         }
         return ResultUtil.success(music);
@@ -107,7 +163,8 @@ public class MusiceService implements IMusicService {
         if (isVip(userId)) {
             return list;
         }
-        VipMaskUtils.mask(list);
+        // 非会员：已购买的单曲（永久有效）不屏蔽，其余会员歌给试听
+        VipMaskUtils.mask(list, purchasedIdsInList(userId, list));
         return list;
     }
 
@@ -121,7 +178,7 @@ public class MusiceService implements IMusicService {
     @Override
     public ResultEntity getKeywordMusic(String userId) {
         MusicEntity music = musicMapper.getKeywordMusic();
-        if (music != null && !isVip(userId)) {
+        if (music != null && !isVip(userId) && !isPurchased(userId, music.getId())) {
             VipMaskUtils.maskOne(music);
         }
         return ResultUtil.success(music);
