@@ -565,6 +565,28 @@
 | favoriteId | Long | 收藏夹 id |
 | musicId | Long | 音乐 id |
 
+## 数据访问层（music/repositories）
+
+原 `music_repository.py`（1872 行 / 42 个方法）按业务域拆成 7 个 Repository + 1 个字段转换模块，每个文件 130~450 行：
+
+| 文件 | 类 | 职责 / 方法 |
+|------|----|-------------|
+| `music_repository.py` | `MusicRepository` | 基础曲库：`getKeywordMusic`、`getMusicCategoryList`、`getMusicListByCategoryId`、`getAuthorListByCategoryId`、`getMusicListByAuthorId`、`getRecommendMusic`、`getMusicDetail`、`checkMusicExists`、`getAuthorCategoryList` |
+| `music_favorite_directory_repository.py` | `MusicFavoriteDirectoryRepository` | 收藏夹 + 收藏夹里的歌：`getFavoriteDirectoryList`、`createFavoriteDirectory`、`deleteFavoriteDirectory`、`updateFavoriteDirectory`、`getMusicListByFavoriteId`、`isMusicFavorite`、`insertMusicFavorite` |
+| `music_like_repository.py` | `MusicLikeRepository` | 点赞（收藏的音乐）：`insertMusicLike`、`deleteMusicLike`、`checkMusicLikeExists`、`getMusicLikeList` |
+| `music_record_repository.py` | `MusicRecordRepository` | 播放记录：`insertMusicRecord`、`getMusicRecordWithTimes`、`getMusicRecordForUpdate`、`getMusicTotalDuration`、`updateMusicRecordPlayDuration` |
+| `music_play_stat_repository.py` | `MusicPlayStatRepository` | 播放统计 4 张表的 UPSERT 自增（`increment*` 共 8 个：播放次数 + 播放时长） |
+| `music_author_favorite_repository.py` | `MusicAuthorFavoriteRepository` | 收藏歌手：`getFavoriteAuthorsByUserId`、`insertFavoriteAuthor`、`deleteFavoriteAuthor`、`checkAuthorExists`、`checkFavoriteExists` |
+| `music_search_repository.py` | `MusicSearchRepository` | 搜索：`searchMusicByKeyword`（normal）、`searchMusicByCondition`（smart，走 `music_sql_builder`）、`queryMusicByConditions`（多条件） |
+| `music_search_sql_repository.py` | `MusicSearchSqlRepository` | 智能搜索 SQL 缓存（`music_search_sql` 表，按 `(keyword, user_id)` 唯一） |
+| `music_mapper.py` | — | `music_to_dict()`：music 行 → 字典（下划线字段名，由 `ResultUtil` 统一转驼峰；不下发 `play_url`） |
+
+**SQL 写法约定**（与 Spring 对照一致）：
+- **多表查询用原生 SQL**（`db.execute(text(...))`）：涉及 JOIN / 子查询 / 聚合的列表与统计 —— 分类/歌手/推荐/收藏夹列表、按歌手取歌、点赞列表、播放记录、搜索（关键词/条件/多条件）、收藏夹歌曲、收藏歌手、4 张统计表 UPSERT。这些 SQL 与 Spring MyBatis 的 SQL 尽量逐字对照。
+- **简单单表查询用 ORM**（`db.query(...)`）：收藏夹增删改、点赞增删、收藏夹加歌、收藏歌手增删、歌曲详情（单表各查一次）、存在性校验、`music_record` 插入、分类/歌手分类列表等。
+- 一个方法里只要主查询是多表，count/存在性校验也写在同一条原生 SQL 里（不混用 ORM），保持方法内写法一致。
+- `music_like` 历史上出现过同一 `(music_id, user_id)` 重复行，原生 SQL 里统一用 `LEFT JOIN (SELECT DISTINCT music_id FROM music_like WHERE user_id = :user_id)` 子查询，避免结果扇出重复歌曲。
+
 ## 涉及的表结构
 
 > 数据库：MySQL `127.0.0.1:3306/play`（root）。以下为本模块接口读写涉及的表结构。
