@@ -38,7 +38,7 @@
 | PUT | /service/music/updateFavoriteDirectory | 更新收藏夹名称 | 需 |
 | GET | /service/music/isMusicFavorite/{musicId} | 是否已收藏 | 需 |
 | POST | /service/music/insertMusicFavorite/{musicId} | 添加到收藏夹 | 需 |
-| GET | /service/music/getRecommendMusic | 猜你喜欢（播放热度榜，分页） | 需 |
+| GET | /service/music/getRecommendMusic | 推荐音乐（播放热度榜，分页） | 需 |
 | GET | /service/music/getMusicDetail | 歌曲详情（按歌曲 id 取播放地址，按会员身份下发完整地址/试听地址） | 需 |
 
 ## 接口详情
@@ -441,7 +441,7 @@
 }
 ```
 
-### 24. 猜你喜欢（播放热度榜）
+### 24. 推荐音乐（播放热度榜）
 - 接口：`GET /service/music/getRecommendMusic`
 - 作用：**按播放热度推荐**——从 `music_play_stat`（播放统计表）取 `musicId`，关联 `music` 表取歌曲记录，按 `play_count` **降序**分页返回（不再是按 label/authorId 推荐）
 - 入参：`X-User-Id`（Header）+ Query：`pageNum`（页码，从 1 开始，默认 1）、`pageSize`（每页数量，默认 10，上限 500）
@@ -483,7 +483,7 @@
 - **`playUrl`（第三方远程播放地址，可能失效）任何接口都不返回**，播放地址只用本地服务器地址（`localPlayUrl` / `localPreviewUrl`）。
 - 会员判断来源：`user_vip` 表，`is_forever=1` 或 `expire_time > now()` 即为有效会员；无记录/已过期均按非会员处理。
 - 分类列表（`getMusicListByCategoryId`）与搜索（`searchMusic`）**不返回** `localPlayUrl` / `localPreviewUrl`，播放地址统一走 `getMusicDetail`
-- 覆盖接口：所有返回音乐对象的接口（搜索、按分类、按歌手、播放记录、点赞、收藏夹音乐、猜你喜欢、多条件查询、智能搜索）以及 agent 的 `<music>` 标签（`localPlayUrl` / `localPreviewUrl` 同样按会员状态下发，并带 `needVip` / `duration` / `isPreview`）。
+- 覆盖接口：所有返回音乐对象的接口（搜索、按分类、按歌手、播放记录、点赞、收藏夹音乐、推荐音乐、多条件查询、智能搜索）以及 agent 的 `<music>` 标签（`localPlayUrl` / `localPreviewUrl` 同样按会员状态下发，并带 `needVip` / `duration` / `isPreview`）。
 - 列表里没有 `need_vip=1` 的歌曲时不会查会员表（零额外查询）。
 - 返回里字段：`needVip`、`duration`、`localPreviewUrl`、`isPreview`。
 - `duration` 由 `test/update_music_duration.py` 批量从本地音频文件（ffprobe）回填（FastAPI 项目 `test/` 目录，手动执行）。
@@ -698,7 +698,7 @@
 | version | varchar(255) | 是 |  | app版本 |
 
 > 索引：`idx_user_music_time(user_id, music_id, create_time)`、`idx_music_time(music_id, create_time)`、`idx_create_time(create_time)`；`create_time` 默认 `CURRENT_TIMESTAMP`，插入时显式写入（避免历史数据 NULL 影响时间统计）。
-> `category_id`：仅记录「这次播放来自哪个分类列表」，没有分类概念的入口（搜索/收藏夹/歌手页/猜你喜欢）为 NULL；类别维度统计见下方 `music_category_play_stat` / `music_user_category_play_stat`（异步双写，同样只有传了 `categoryId` 才写）。
+> `category_id`：仅记录「这次播放来自哪个分类列表」，没有分类概念的入口（搜索/收藏夹/歌手页/推荐音乐）为 NULL；类别维度统计见下方 `music_category_play_stat` / `music_user_category_play_stat`（异步双写，同样只有传了 `categoryId` 才写）。
 > 播放次数统计见下方 `music_user_play_stat` / `music_play_stat`（异步双写）。
 
 ### 8. music_author_category（音乐歌手分类）
