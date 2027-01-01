@@ -105,6 +105,12 @@ public class MusicEntity {
     @Schema(description = "本次返回的 localPlayUrl 是否试听地址（非会员遇到会员歌曲时为 true）")
     private Boolean isPreview;
 
+    @Schema(description = "当前用户是否有效会员（仅 getMusicDetail 返回；读 user_vip）")
+    private Boolean isVip;
+
+    @Schema(description = "当前用户是否已购买该单曲（永久有效；仅 getMusicDetail 返回；读 user_music_purchase）")
+    private Boolean isPurchased;
+
     @Schema(description = "播放时所在类别的ID（仅分类列表返回；前端播放时回传给 insertMusicRecord）")
     private Integer categoryId;
 

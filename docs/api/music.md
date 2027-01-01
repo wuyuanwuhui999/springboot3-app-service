@@ -488,7 +488,7 @@
 - 分类列表（`getMusicListByCategoryId`）与搜索（`searchMusic`）**不返回** `localPlayUrl` / `localPreviewUrl`，播放地址统一走 `getMusicDetail`
 - 覆盖接口：所有返回音乐对象的接口（搜索、按分类、按歌手、播放记录、点赞、收藏夹音乐、推荐音乐、多条件查询、智能搜索）以及 agent 的 `<music>` 标签（`localPlayUrl` / `localPreviewUrl` 同样按会员状态下发，并带 `needVip` / `duration` / `isPreview`）。
 - 列表里没有 `need_vip=1` 的歌曲时不会查会员表（零额外查询）。
-- 返回里字段：`needVip`、`duration`、`localPreviewUrl`、`isPreview`。
+- 返回里字段：`needVip`、`duration`、`localPreviewUrl`、`isPreview`；`getMusicDetail` 另外返回 `isVip`（是否有效会员）与 `isPurchased`（是否已购该单曲），前端用 `isVip || isPurchased` 判断能否播完整版（2026-01 新增，见下文「25. 歌曲详情」）。
 - `duration` 由 `test/update_music_duration.py` 批量从本地音频文件（ffprobe）回填（FastAPI 项目 `test/` 目录，手动执行）。
 
 **会员相关表**（`vip_package` / `vip_order` / `user_vip`）与会员套餐/下单/支付接口（`getVipPackageList` / `getUserVipInfo` / `createVipOrder` / `payVipOrder`）都在 **pay 模块**，见 [pay.md](./pay.md)；本模块只读 `user_vip` 判断能否下发完整播放地址。
@@ -516,6 +516,18 @@
 可开通会员，或用 `getMusicSaleInfo` 查价后单曲购买（`createMusicOrder` → `payMusicOrder`，永久有效，见 [pay.md](./pay.md)）。
 若两个都为 null（会员歌且还没生成试听文件）→ 提示需要会员并禁用播放。
 
+**会员 / 已购标识（2026-01 新增，仅本接口返回）**
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| isVip | bool | 当前用户是否**有效会员**（读 `user_vip`：`is_forever=1` 或 `expire_time > now()`）；未登录为 false |
+| isPurchased | bool | 当前用户是否**已购买这首单曲**（读 `user_music_purchase`，永久有效）；未登录为 false |
+
+- 两个标识**按当前用户真实状态返回**（免费歌、未登录也会返回，不会因为歌免费就伪造会员/已购）。
+- **会员 与 已购单曲 是重叠的两种权限**：`need_vip=1` 的会员歌，满足「有效会员 **或** 已购该单曲」任一条件就下发完整 `localPlayUrl`；都不满足时 `localPlayUrl=null`、`isPreview=true`，前端用 `localPreviewUrl` 播试听。
+- 前端判断「能否播完整版」：`isVip || isPurchased`（等价于 `localPlayUrl` 是否为空）；会员到期后已购的单曲仍然永久可播。
+- 单曲是否已购也可以单独调 pay 模块的 `isMusicPurchased` 查询（见 [pay.md](./pay.md)）。
+
 歌曲不存在时返回 `status=FAIL, msg="歌曲不存在"`。
 
 **返回示例**
@@ -532,7 +544,9 @@
     "needVip": 1,
     "duration": 262,
     "isPreview": null,
-    "isLike": 0
+    "isLike": 0,
+    "isVip": false,
+    "isPurchased": true
   },
   "status": "SUCCESS",
   "msg": null,

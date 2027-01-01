@@ -137,8 +137,16 @@ public class MusiceService implements IMusicService {
     }
 
     /**
-     * 按歌曲 id 查询歌曲详情（播放页用）：
-     * 需要会员的歌 -> 会员返回 localPlayUrl 完整地址；非会员用 localPreviewUrl 作为 localPlayUrl 返回（isPreview=true）。
+     * 按歌曲 id 查询歌曲详情（播放页用）。
+     * <p>
+     * 播放权限（need_vip=1 的会员歌）—— 会员 <b>或</b> 已购该单曲，二者满足其一即可播完整版：
+     * 有效会员（user_vip）或已购买该单曲（user_music_purchase，永久有效） -> 完整 localPlayUrl；
+     * 都不是 -> localPlayUrl 置 null（前端用 localPreviewUrl 播试听并弹购买提示），isPreview=true；
+     * 免费歌（need_vip=0）任何人都给完整 localPlayUrl。
+     * <p>
+     * 另返回两个标识给前端（2026-01 新增，按当前用户真实状态返回，免费歌/未登录也返回）：
+     * isVip（是否有效会员，读 user_vip）、isPurchased（是否已购该单曲，读 user_music_purchase）。
+     * 前端判断「能否播完整版」= isVip || isPurchased（等价于 localPlayUrl 是否为空）。
      */
     @Override
     public ResultEntity getMusicDetail(int musicId, String userId) {
@@ -146,9 +154,13 @@ public class MusiceService implements IMusicService {
         if (music == null) {
             return ResultUtil.fail(null, "歌曲不存在");
         }
-        if (Integer.valueOf(1).equals(music.getNeedVip()) && !isVip(userId) && !isPurchased(userId, music.getId())) {
+        boolean isVip = isVip(userId);
+        boolean purchased = isPurchased(userId, music.getId());
+        if (Integer.valueOf(1).equals(music.getNeedVip()) && !isVip && !purchased) {
             VipMaskUtils.maskOne(music);
         }
+        music.setIsVip(isVip);
+        music.setIsPurchased(purchased);
         return ResultUtil.success(music);
     }
 
