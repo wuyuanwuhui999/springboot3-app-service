@@ -296,6 +296,47 @@ public class PayServiceImpl implements IPayService {
     // ==================== 单曲购买（music_order 订单 + user_music_purchase 权益，永久有效） ====================
 
     /** 单曲订单返回体（与 FastAPI 端字段一致；isPurchased 为 null 时不输出该字段） */
+    /** 待支付单曲订单返回体（getPendingMusicOrder 的 data；createMusicOrder 被待支付订单拦截时也用它） */
+    private Map<String, Object> buildPendingMusicOrderPayload(MusicOrderEntity pending, int musicId) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (pending == null) {
+            data.put("hasPendingOrder", false);
+            data.put("orderNo", null);
+            data.put("payStatus", null);
+            data.put("payType", null);
+            data.put("payTime", null);
+            data.put("price", null);
+            data.put("musicId", musicId);
+            data.put("songName", null);
+            data.put("authorName", null);
+            data.put("cover", null);
+            data.put("createTime", null);
+            data.put("isPurchased", false);
+            return data;
+        }
+        Map<String, Object> order = buildMusicOrderPayload(pending, false);
+        data.put("hasPendingOrder", true);
+        data.putAll(order);
+        return data;
+    }
+
+    @Override
+    public ResultEntity getPendingMusicOrder(String userId, int musicId) {
+        if (userId == null || userId.trim().isEmpty()) {
+            return ResultUtil.fail(null, "用户ID不能为空");
+        }
+        if (musicId <= 0) {
+            return ResultUtil.fail(null, "歌曲ID不能为空");
+        }
+        try {
+            MusicOrderEntity pending = payMapper.getPendingMusicOrder(userId, musicId);
+            return ResultUtil.success(buildPendingMusicOrderPayload(pending, musicId));
+        } catch (Exception e) {
+            log.error("查询待支付单曲订单失败: musicId={}", musicId, e);
+            return ResultUtil.fail(null, "查询待支付单曲订单失败: " + e.getMessage());
+        }
+    }
+
     private Map<String, Object> buildMusicOrderPayload(MusicOrderEntity order, Boolean isPurchased) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("orderNo", order.getOrderNo());
@@ -402,7 +443,9 @@ public class PayServiceImpl implements IPayService {
         }
         MusicOrderEntity pending = payMapper.getPendingMusicOrder(userId, musicId);
         if (pending != null) {
-            return ResultUtil.fail(null, "您有未支付订单（" + pending.getOrderNo() + "），请先支付或取消后再下单");
+            // 有待支付订单就不能再下单：返回待支付订单信息（orderNo 等），前端可直接引导去支付 / 取消
+            return ResultUtil.fail(buildPendingMusicOrderPayload(pending, musicId),
+                    "您有未支付订单（" + pending.getOrderNo() + "），请先支付或取消后再下单");
         }
 
         try {

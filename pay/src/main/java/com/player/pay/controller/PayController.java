@@ -115,4 +115,12 @@ public class PayController {
     ) {
         return payService.isMusicPurchased(userId, musicId);
     }
+
+    @GetMapping("/pay/getPendingMusicOrder")
+    public ResultEntity getPendingMusicOrder(
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestParam("musicId") int musicId
+    ) {
+        return payService.getPendingMusicOrder(userId, musicId);
+    }
 }

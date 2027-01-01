@@ -33,6 +33,7 @@
 | GET | /service/pay/getMusicOrderList | 我的单曲订单列表（可按 payStatus 过滤，分页） | 需 |
 | GET | /service/pay/getMusicPurchaseList | 我已购的单曲列表（分页） | 需 |
 | GET | /service/pay/isMusicPurchased | 单曲是否已购买（详情页/播放页判断） | 需 |
+| GET | /service/pay/getPendingMusicOrder | 查询当前用户某首歌的待支付单曲订单（下单前判断；有待支付订单时不能新建订单） | 需 |
 
 > 前端常见组合：进会员页 → `getVipPackageList` 拉套餐 + `getUserVipInfo` 拉当前会员状态；
 > 点击购买 → `createVipOrder` 拿 `orderNo` → `payVipOrder` 支付并开通/续费 → 再调 `getUserVipInfo` 刷新。
@@ -55,7 +56,7 @@
 - **能买什么**：只有 `music.need_vip = 1` 且 `music.price > 0` 的歌可以单曲购买；免费歌提示「该歌曲为免费歌曲，无需购买」；`need_vip=1` 但没设价提示「该歌曲暂不支持单曲购买」。
 - **有效会员不能买**：有效会员下单直接拦截，`msg="您已是会员，可直接播放完整版，无需购买"`（会员本来就免费用）。
 - **已购不能再买**：`user_music_purchase` 有记录时拦截，`msg="您已购买过该单曲，无需重复购买"`。
-- **同一首歌只能有一笔待支付订单**：再下单拦截，`msg="您有未支付订单（订单号），请先支付或取消后再下单"`。
+- **同一首歌只能有一笔待支付订单**：再下单拦截，`msg="您有未支付订单（订单号），请先支付或取消后再下单"`（此时 `data` 里带这笔待支付订单，字段同 `getPendingMusicOrder`）；下单前可先调 `getPendingMusicOrder` 查有没有待支付订单。
 - **购买永久有效**：`payMusicOrder` 支付成功后写 `user_music_purchase`（唯一键 `(user_id, music_id)` + `INSERT IGNORE` 幂等），之后不受会员到期影响，`getMusicDetail` 一直下发完整 `localPlayUrl`。
 - **幂等/取消**：订单已支付重复支付返回 `msg="订单已支付，无需重复支付"`；`cancelMusicOrder` 只能取消待支付（`payStatus` 0→2），已支付不能取消，已取消幂等返回；已取消/不存在订单不能支付。
 - **价格/歌名/歌手/封面全部来自 DB（music 表）**，下单时做快照，菜单改价不影响历史订单；不支持退款。
@@ -330,6 +331,44 @@
 ```json
 {"data":{"musicId":19,"isPurchased":true,"orderNo":"MO202612312359590001","payTime":"2026-12-31T23:59:59"},"status":"SUCCESS"}
 ```
+
+### 12. 查询待支付的单曲订单
+
+`GET /service/pay/getPendingMusicOrder?musicId={id}`（Header：`X-User-Id`）
+
+- 按 `userId`（Header）+ `musicId` 查当前用户这首歌的**待支付**订单（`music_order.pay_status=0`）
+- 同一用户同一首歌只允许有一笔待支付订单；**查到待支付订单时 `createMusicOrder` 会被拦截**
+  （`status=FAIL`，`msg="您有未支付订单（订单号），请先支付或取消后再下单"`，且 `data` 里带这笔待支付订单）
+- 返回字段（没有待支付订单时 `hasPendingOrder=false`，其余订单字段为 `null`）：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| hasPendingOrder | bool | 是否有待支付订单 |
+| orderNo | string? | 待支付订单号（去找 `payMusicOrder` / `cancelMusicOrder`） |
+| payStatus | int? | 固定 0（待支付） |
+| payType / payTime | string? | 待支付时都为 null |
+| price | number? | 订单金额快照（元） |
+| musicId | int | 歌曲ID |
+| songName / authorName / cover | string? | 下单时的歌曲快照 |
+| createTime | string? | 下单时间 |
+| isPurchased | bool | 是否已拥有该单曲（待支付时为 false；已购请求会返回 false 且 hasPendingOrder=false） |
+
+```json
+{"data":{"hasPendingOrder":true,"orderNo":"MO202612312359590001","payStatus":0,"payType":null,"payTime":null,
+ "price":3.00,"musicId":19,"songName":"曾经心痛","authorName":"周杰伦","cover":"/static/music/cover.jpg",
+ "createTime":"2026-12-31T23:59:59","isPurchased":false},"status":"SUCCESS"}
+```
+
+没有待支付订单：
+
+```json
+{"data":{"hasPendingOrder":false,"orderNo":null,"payStatus":null,"payType":null,"payTime":null,"price":null,
+ "musicId":19,"songName":null,"authorName":null,"cover":null,"createTime":null,"isPurchased":false},"status":"SUCCESS"}
+```
+
+> 前端流程：点「购买单曲」→ 先调 `getPendingMusicOrder`：
+> `hasPendingOrder=true` → 直接用返回的 `orderNo` 调 `payMusicOrder` 继续支付，或 `cancelMusicOrder` 取消；
+> `hasPendingOrder=false` → 调 `createMusicOrder` 下单。
 
 ## 请求体实体字段
 

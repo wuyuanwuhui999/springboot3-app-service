@@ -41,4 +41,7 @@ public interface IPayService {
 
     /** 单曲是否已购买 */
     ResultEntity isMusicPurchased(String userId, int musicId);
+
+    /** 查询当前用户某首歌曲的待支付单曲订单（下单前判断 / 引导继续支付用） */
+    ResultEntity getPendingMusicOrder(String userId, int musicId);
 }
