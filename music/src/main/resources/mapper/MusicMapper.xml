@@ -60,7 +60,7 @@
         ON ps.music_id = t2.id
         WHERE t1.category_id = #{categoryId} AND t2.local_play_url IS NOT NULL
         <!-- 排序：播放量降序（music_play_stat.play_count），再按上架时间升序（music.create_time）；无统计按 0 处理 -->
-        ORDER BY IFNULL(ps.play_count, 0) DESC, t2.create_time ASC
+        ORDER BY IFNULL(ps.play_count, 0) DESC, t2.create_time DESC
         limit #{start},#{pageSize}
         ) t3
         <!-- DISTINCT 子查询兜底：music_like 曾出现 (music_id,user_id) 重复行，直接 join 会把同一首歌扇出成多行 -->
