@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.ToString;
 
+import java.math.BigDecimal;
 import java.util.Date;
 
 @Data
@@ -95,6 +96,9 @@ public class MusicEntity {
 
     @Schema(description = "是否需要会员：1=会员专享 0=免费")
     private Integer needVip;
+
+    @Schema(description = "单曲价格（元）；0=不单卖，need_vip=1 且 price>0 才允许单曲购买")
+    private BigDecimal price;
 
     @Schema(description = "歌曲总时长（秒）")
     private Integer duration;

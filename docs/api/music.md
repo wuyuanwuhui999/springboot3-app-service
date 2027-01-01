@@ -530,6 +530,9 @@
 
 歌曲不存在时返回 `status=FAIL, msg="歌曲不存在"`。
 
+**price（单曲价格，2026-01 新增返回）**：本接口返回 `price`（来自 `music.price`，单位元；`0` = 不单卖）。
+只有 `needVip=1 且 price>0` 的歌曲可以单曲购买（`getMusicSaleInfo` / `createMusicOrder` / `payMusicOrder` 见 [pay.md](./pay.md)）。
+
 **返回示例**
 
 ```json
@@ -542,6 +545,7 @@
     "localPlayUrl": "/static/music/kugou/2e41e3fa4fbb4c9831f08a01d1e0e86f.mp3",
     "localPreviewUrl": "/static/music/preview/2e41e3fa4fbb4c9831f08a01d1e0e86f.mp3",
     "needVip": 1,
+    "price": 0.00,
     "duration": 262,
     "isPreview": null,
     "isLike": 0,
