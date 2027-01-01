@@ -16,7 +16,8 @@ public class AgentController {
 
     /**
      * Agent 对话（HTTP 流式）
-     * 唯一对话入口（WebSocket 接口已移除）：入参 prompt / chatId / modelId / showThink / type / language；
+     * 唯一对话入口（WebSocket 接口已移除）：入参 prompt / chatId / modelId / type / language；
+     * 流式对话固定禁用思考模式、tenant_id 固定写死为 music（不再接收 showThink / tenantId）；
      * 用户身份由网关解析 token 后通过 X-User-Id 透传。
      */
     @PostMapping(value = "/chat", produces = "text/html;charset=utf-8")

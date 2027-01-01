@@ -67,9 +67,8 @@ public class AgentService implements IAgentService {
     public Flux<String> chat(String userId, AgentParamsEntity agentParamsEntity) {
         agentParamsEntity.setUserId(userId);
 
-        // 会话记忆：ChatClient 内部挂 MessageChatMemoryAdvisor（MongoDB 存储）
-        ChatClient chatClient = chatClientConfig.getChatClient(
-                agentParamsEntity.getModelId(), mongoChatMemory, agentParamsEntity.getShowThink());
+        // 会话记忆：ChatClient 内部挂 MessageChatMemoryAdvisor（MongoDB 存储）；流式对话固定禁用思考模式
+        ChatClient chatClient = chatClientConfig.getChatClient(agentParamsEntity.getModelId(), mongoChatMemory);
         if (chatClient == null) {
             return Flux.error(new IllegalArgumentException("不支持的模型ID: " + agentParamsEntity.getModelId()));
         }

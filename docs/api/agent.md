@@ -22,8 +22,9 @@
 
 ### 1. HTTP 流式智能体对话
 - 接口：`POST /service/agent/chat`（`produces = text/html;charset=utf-8`，返回 `Flux<String>` 流式）
-- 作用：与智能体对话（**唯一对话入口**）；入参 prompt、chatId、modelId、showThink、type、language，用户身份由网关透传 `X-User-Id` 头（MongoDB 会话记忆 + MySQL chat_history 双写）
-- 入参：`X-User-Id`（Header）+ Body（AgentParamsEntity：`prompt`、`chatId`、`modelId`、`showThink`、`type`、`language`）
+- 作用：与智能体对话（**唯一对话入口**）；入参 prompt、chatId、modelId、type、language，用户身份由网关透传 `X-User-Id` 头（MongoDB 会话记忆 + MySQL chat_history 双写）
+- 入参：`X-User-Id`（Header）+ Body（AgentParamsEntity：`prompt`、`chatId`、`modelId`、`type`、`language`）；`type`/`language` 仅保留兼容（业务不依赖）
+- **2026-01 变更**：移除 `showThink`、`tenantId` 两个入参 —— 流式接口**固定禁用思考模式**（不返回思考内容，ollama 侧固定 `disableThinking()`）；`tenant_id` 固定写死为 `music`（`chat_history` 落库与会话列表/详情查询都只用 `music`，两端一致）；老客户端多传这两个字段会被忽略，不影响调用
 - 出参：流式文本（非 ResultEntity）
 - 出参示例：
 （流式文本，非 ResultEntity）示例输出：`用户想查询歌手为周杰伦的歌曲\n\n1. 《稻香》 - 周杰伦 ...`

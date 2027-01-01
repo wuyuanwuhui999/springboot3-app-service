@@ -32,16 +32,13 @@ public class ChatClientConfig {
     @Autowired
     private AgentMapper agentMapper;
 
-    public ChatClient getChatClient(String modelId, ChatMemory chatMemory) {
-        return getChatClient(modelId, chatMemory, null);
-    }
-
     /**
-     * 同上，但可指定是否深度思考（showThink）。
-     * ollama 侧：支持 thinking 的模型（如 qwen3.5/qwen3.8）不显式关闭时会一直「思考」，响应很慢（可能几分钟），
-     * 所以 showThink != true 时直接 disableThinking()。
+     * 创建 ChatClient（挂会话记忆）。
+     * <p>
+     * 流式对话固定<b>禁用思考模式</b>（不再接收 showThink 参数）：ollama 侧支持 thinking 的模型
+     * （如 qwen3.5/qwen3.8）不显式关闭时会一直「思考」，响应很慢（可能几分钟），所以直接 disableThinking()。
      */
-    public ChatClient getChatClient(String modelId, ChatMemory chatMemory, Boolean showThink) {
+    public ChatClient getChatClient(String modelId, ChatMemory chatMemory) {
         ChatModelEntity chatModelEntity = agentMapper.getModelById(modelId);
         ChatModel chatModel;
         String baseUrl = chatModelEntity.getBaseUrl();
@@ -57,12 +54,8 @@ public class ChatClientConfig {
             OllamaChatOptions.Builder ollamaOptionsBuilder = OllamaChatOptions.builder()
                     .model(modelName)
                     .temperature(0.7);
-            // 是否深度思考：不显式设置时支持 thinking 的模型（qwen3.5/qwen3.8）会默认一直思考，响应极慢
-            if (Boolean.TRUE.equals(showThink)) {
-                ollamaOptionsBuilder.enableThinking();
-            } else {
-                ollamaOptionsBuilder.disableThinking();
-            }
+            // 流式对话固定禁用思考模式：支持 thinking 的模型（qwen3.5/qwen3.8）默认一直思考，响应极慢
+            ollamaOptionsBuilder.disableThinking();
             OllamaChatOptions ollamaChatOptions = ollamaOptionsBuilder.build();
             chatModel = OllamaChatModel.builder()
                     .ollamaApi(ollamaApi)

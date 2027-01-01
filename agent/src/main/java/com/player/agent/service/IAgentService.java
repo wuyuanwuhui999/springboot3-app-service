@@ -18,7 +18,7 @@ public interface IAgentService {
      * Agent 对话（HTTP 流式，唯一对话入口；WebSocket 接口已移除）
      *
      * @param userId            当前登录用户（由网关 X-User-Id 透传）
-     * @param agentParamsEntity 聊天参数（prompt / chatId / modelId / showThink / type / language）
+     * @param agentParamsEntity 聊天参数（prompt / chatId / modelId / type / language）；流式固定禁用思考、tenant_id 固定 music
      * @return 流式返回的回答文本（先工具调用进度，再最终回答）
      */
     Flux<String> chat(String userId, AgentParamsEntity agentParamsEntity);

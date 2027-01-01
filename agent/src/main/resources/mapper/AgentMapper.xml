@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.player.agent.mapper.AgentMapper">
     <insert id="saveChat"  useGeneratedKeys="true" keyProperty="id"  keyColumn="id">
-        insert into chat_history(user_id,files,chat_id,prompt,content,think_content,response_content,model_id,create_time) VALUES (#{userId},#{files},#{chatId},#{prompt},#{content},#{thinkContent},#{responseContent},#{modelId},now())
+        insert into chat_history(user_id,tenant_id,files,chat_id,prompt,content,think_content,response_content,model_id,create_time) VALUES (#{userId},'music',#{files},#{chatId},#{prompt},#{content},#{thinkContent},#{responseContent},#{modelId},now())
     </insert>
 
     <!-- 会话列表：按 chat_id 分组，每个会话一条（标题=首条提问 / 最后提问 / 最后对话时间 / 轮次数），只查 tenant_id='music' -->

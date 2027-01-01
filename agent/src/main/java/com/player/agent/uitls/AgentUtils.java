@@ -13,7 +13,6 @@ import com.player.agent.tool.AgentPayTool;
 import com.player.agent.tool.AgentToolContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -439,9 +438,6 @@ public class AgentUtils {
                             // 会话记忆按「用户+会话」隔离（否则 MessageChatMemoryAdvisor 会用默认会话ID "default"）
                             advisorSpec.param(ChatMemory.CONVERSATION_ID,
                                     MongoChatMemory.conversationId(params.getUserId(), params.getChatId()));
-                            if (params.getShowThink() != null && params.getShowThink()) {
-                                advisorSpec.advisors(new SimpleLoggerAdvisor());
-                            }
                         })
                         .stream()
                         .content()
@@ -481,13 +477,8 @@ public class AgentUtils {
                     .replace("{queryType}", params.getType() != null ? params.getType() : "音乐查询");
         }
 
-        // 添加思考模式指令
-        String thinkModeInstruction = "";
-        if (params.getShowThink() != null && params.getShowThink()) {
-            thinkModeInstruction = "请展示详细的思考过程，包括如何分析数据、如何组织回答等。";
-        } else {
-            thinkModeInstruction = "直接给出最终回答，不需要展示思考过程。";
-        }
+        // 流式对话固定禁用思考模式：不需要展示思考过程
+        String thinkModeInstruction = "直接给出最终回答，不需要展示思考过程。";
 
         if (cleanedBasePrompt.contains("{思考模式指令}")) {
             cleanedBasePrompt = cleanedBasePrompt.replace("{思考模式指令}", thinkModeInstruction);
