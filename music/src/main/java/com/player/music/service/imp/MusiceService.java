@@ -4,6 +4,7 @@ import com.alibaba.fastjson2.JSON;
 import com.player.common.entity.ResultEntity;
 import com.player.common.entity.ResultUtil;
 import com.player.common.entity.UserEntity;
+import com.player.music.entity.MusicAuthorEntity;
 import com.player.music.entity.MusicEntity;
 import com.player.music.entity.MusicFavoriteDirectoryEntity;
 import com.player.music.entity.MusicFavoriteEntity;
@@ -233,6 +234,24 @@ public class MusiceService implements IMusicService {
         Long singerTotal = musicMapper.getMusicAuthorTotal(categoryId);
         resultEntity.setTotal(singerTotal);
         return resultEntity;
+    }
+
+    @Override
+    public ResultEntity getMusicAuthorByAuthorId(String userId, String authorId) {
+        if (authorId == null || authorId.trim().isEmpty()) {
+            return ResultUtil.fail(null, "歌手ID不能为空");
+        }
+        int authorIdInt;
+        try {
+            authorIdInt = Integer.parseInt(authorId.trim());
+        } catch (NumberFormatException e) {
+            return ResultUtil.fail(null, "歌手ID格式不正确");
+        }
+        MusicAuthorEntity author = musicMapper.getMusicAuthorByAuthorId(userId, authorIdInt);
+        if (author == null) {
+            return ResultUtil.fail(null, "歌手不存在");
+        }
+        return ResultUtil.success(author);
     }
 
     @Override

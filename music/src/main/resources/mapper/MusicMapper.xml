@@ -108,6 +108,30 @@
         GROUP BY t2.author_id,t1.id
     </select>
 
+    <select id="getMusicAuthorByAuthorId" resultType="MusicAuthorEntity">
+        select
+        t1.id,
+        t1.author_id,
+        t1.author_name,
+        t1.category_id,
+        t1.is_publish,
+        t1.avatar,
+        t1.type,
+        t1.country,
+        t1.birthday,
+        t1.identity,
+        t1.rank,
+        t1.create_time,
+        t1.update_time,
+        COUNT(t2.author_id) as total,
+        (CASE WHEN t3.author_id IS NOT NULL THEN 1 ELSE 0 END) AS is_like
+        from
+        (select * from music_authors where author_id = #{authorId} order by `rank` desc, id asc limit 1)t1
+        LEFT JOIN music_author_like t3 on t3.author_id = t1.author_id and t3.user_id = #{userId}
+        LEFT JOIN music t2 on t1.author_id = t2.author_id
+        GROUP BY t2.author_id,t1.id
+    </select>
+
     <select id="getMusicAuthorTotal" resultType="Long">
         select count(*) as total from music_authors
         <if test="categoryId != '' and categoryId != null">
@@ -173,7 +197,9 @@
         GROUP BY t5.author_id,t4.id
     </select>
 
-    <insert id="insertFavoriteAuthor" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+    <!-- 注意：方法返回受影响行数（Long），多参数下 useGeneratedKeys + keyProperty="id" 会让 MyBatis
+         报「Could not determine which parameter to assign generated keys to」导致 HTTP 500，故不取自增主键 -->
+    <insert id="insertFavoriteAuthor">
         INSERT INTO music_author_like (author_id,create_time,update_time,user_id) VALUES
         (#{authorId},now(),now(),#{userId})
     </insert>

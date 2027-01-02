@@ -27,6 +27,27 @@ public class MusicAuthorEntity {
     @Schema(description = "是否喜欢")
     private int isLike;
 
+    @Schema(description = "分类id")
+    private Integer categoryId;
+
+    @Schema(description = "是否发布")
+    private Integer isPublish;
+
+    @Schema(description = "类型")
+    private Integer type;
+
+    @Schema(description = "国家")
+    private String country;
+
+    @Schema(description = "生日")
+    private String birthday;
+
+    @Schema(description = "身份")
+    private Integer identity;
+
+    @Schema(description = "歌手排名")
+    private Integer rank;
+
     @Schema(description = "创建时间")
     private Date createTime;
 

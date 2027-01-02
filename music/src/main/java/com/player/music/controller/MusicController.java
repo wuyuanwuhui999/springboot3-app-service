@@ -61,6 +61,15 @@ public class MusicController {
         return musicService.getMusicAuthorListByCategoryId(userId, categoryId, pageNum, pageSize);
     }
 
+    // 根据第三方歌手id（music_authors.author_id）获取歌手信息
+    @GetMapping("/music/getMusicAuthorByAuthorId")
+    public ResultEntity getMusicAuthorByAuthorId(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestParam(name = "authorId", required = true) String authorId
+    ) {
+        return musicService.getMusicAuthorByAuthorId(userId, authorId);
+    }
+
     // 根据歌手id获取歌手专辑
     @Cacheable(value = "music", key = "'musicByAuthor:' + #authorId + ':' + #authorName + ':' + #pageNum + ':' + #pageSize + ':' + #userId")
     @GetMapping("/music/getMusicListByAuthorId")

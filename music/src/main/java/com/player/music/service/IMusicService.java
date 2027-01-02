@@ -25,6 +25,8 @@ public interface IMusicService {
 
     ResultEntity getMusicAuthorListByCategoryId(String userId,int categoryId, int pageNum, int pageSize);
 
+    ResultEntity getMusicAuthorByAuthorId(String userId, String authorId);
+
     ResultEntity getMusicListByAuthorId(String token, String authorId,String authorName, int pageNum, int pageSize);
 
     ResultEntity getFavoriteAuthor(String token,int pageNum, int pageSize);

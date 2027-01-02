@@ -19,6 +19,7 @@
 | GET | /service/music/getMusicListByCategoryId | 按分类取音乐列表（music_category_relation + music） | 需 |
 | GET | /service/music/getMusicAuthorListByCategoryId | 按分类取歌手 | 需 |
 | GET | /service/music/getMusicListByAuthorId | 按歌手取专辑 | 需 |
+| GET | /service/music/getMusicAuthorByAuthorId | 按第三方歌手ID查歌手信息（music_authors.author_id） | 需 |
 | GET | /service/music/getFavoriteAuthor | 收藏的歌手 | 需 |
 | POST | /service/music/insertFavoriteAuthor/{authorId} | 收藏歌手 | 需 |
 | DELETE | /service/music/deleteFavoriteAuthor/{authorId} | 取消收藏歌手 | 需 |
@@ -564,6 +565,27 @@
 
 
 > 会员相关接口（`getUserVipInfo` / `getVipPackageList` / `createVipOrder` / `payVipOrder`）已迁到 **pay 模块**，接口路径前缀 `/service/pay/...`，详见 [pay.md](./pay.md)。
+
+### 26. 按歌手ID查询歌手信息
+- 接口：`GET /service/music/getMusicAuthorByAuthorId`
+- 入参：`X-User-Id`（Header）+ Query：`authorId`（第三方歌手ID，对应 `music_authors.author_id`，数字）
+- 出参：ResultEntity，data 为单条歌手信息（查不到返回 `FAIL`，`msg="歌手不存在"`；`authorId` 非数字返回 `FAIL`，`msg="歌手ID格式不正确"`）
+- 字段：`id`、`authorId`、`authorName`、`categoryId`、`isPublish`、`avatar`、`type`、`country`、`birthday`、`identity`、`rank`、`createTime`、`updateTime`、`total`（该歌手的歌曲数量）、`isLike`（当前用户是否已收藏该歌手）
+- SQL 与 Spring 项目 `MusicMapper.xml#getMusicAuthorByAuthorId` 一致：
+  - 只按 `music_authors.author_id` 过滤，不按 `is_publish` 过滤；
+  - 歌曲数量 `LEFT JOIN music ON t1.author_id = t2.author_id` 统计 `COUNT(t2.author_id)`（不按 `music.is_publish` 过滤）；
+  - 收藏状态 `LEFT JOIN music_author_like ON t3.author_id = t1.author_id AND t3.user_id = :user_id`（关联键是 `author_id`，不是歌手主键 `id`）；
+  - 极少数 `author_id` 在 `music_authors` 有 2 条重复记录（如周杰伦 `3520`），按 `rank` 降序、`id` 升序取第一条。
+- 出参示例：
+```json
+{
+  "data": {"id":1,"authorId":6051570,"authorName":"周杰伦","categoryId":1,"isPublish":1,"avatar":"https://example.com/avatar.jpg","type":1,"country":"中国","birthday":"1979-01-18","identity":1,"rank":1,"createTime":"2023-01-01T00:00:00","updateTime":"2023-01-01T00:00:00","total":8,"isLike":0},
+  "status": "SUCCESS",
+  "msg": null,
+  "total": null,
+  "token": null
+}
+```
 
 ## 请求体实体字段
 

@@ -20,6 +20,9 @@ public interface MusicMapper {
 
     List<MusicAuthorEntity> getMusicAuthorListByCategoryId(String userId, int categoryId, int start, int pageSize);
 
+    /** 根据第三方歌手id（music_authors.author_id）查歌手信息 + 歌曲数 + 当前用户收藏状态 */
+    MusicAuthorEntity getMusicAuthorByAuthorId(@Param("userId") String userId, @Param("authorId") int authorId);
+
     Long getMusicAuthorTotal(int categoryId);
 
     List<MusicEntity> getMusicListByAuthorId(String userId,String authorId,String authorName, int start, int pageSize);
