@@ -530,8 +530,11 @@
 
 歌曲不存在时返回 `status=FAIL, msg="歌曲不存在"`。
 
-**price（单曲价格，2026-01 新增返回）**：本接口返回 `price`（来自 `music.price`，单位元；`0` = 不单卖）。
-只有 `needVip=1 且 price>0` 的歌曲可以单曲购买（`getMusicSaleInfo` / `createMusicOrder` / `payMusicOrder` 见 [pay.md](./pay.md)）。
+**price（单曲价格，2026-01 新增返回）**：本接口返回 `price`（来自 `music.price`，单位元，**两位小数的字符串**，如 `"0.00"` / `"3.50"`）。
+- 数据库是 `DECIMAL(10,2)`，但 JSON 数字无法保留末尾的 0（`3.00` 前端会被当成整型 `3`），所以接口用**字符串**返回，保证带小数点；
+- 前端展示直接显示即可；需要参与计算时用 `Number(price)` 转换；
+- `"0.00"` = 不单卖；只有 `needVip=1 且 price>0` 的歌曲可以单曲购买（`getMusicSaleInfo` / `createMusicOrder` / `payMusicOrder` 见 [pay.md](./pay.md)）。
+- 其他返回音乐对象的接口（列表 / 搜索 / 收藏等）的 `price` 同样是两位小数字符串。
 
 **返回示例**
 
@@ -545,7 +548,7 @@
     "localPlayUrl": "/static/music/kugou/2e41e3fa4fbb4c9831f08a01d1e0e86f.mp3",
     "localPreviewUrl": "/static/music/preview/2e41e3fa4fbb4c9831f08a01d1e0e86f.mp3",
     "needVip": 1,
-    "price": 0.00,
+    "price": "0.00",
     "duration": 262,
     "isPreview": null,
     "isLike": 0,

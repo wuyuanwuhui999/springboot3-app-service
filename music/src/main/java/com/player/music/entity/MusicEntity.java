@@ -8,6 +8,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import lombok.ToString;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import java.math.BigDecimal;
 import java.util.Date;
 
@@ -97,7 +99,9 @@ public class MusicEntity {
     @Schema(description = "是否需要会员：1=会员专享 0=免费")
     private Integer needVip;
 
-    @Schema(description = "单曲价格（元）；0=不单卖，need_vip=1 且 price>0 才允许单曲购买")
+    /** 单曲价格（元，两位小数字符串，如 "3.50"）：JSON 数字 3.00 前端会当整型 3，所以序列化成字符串 */
+    @Schema(description = "单曲价格（元，两位小数字符串，如 \"3.50\"；0.00=不单卖，need_vip=1 且 price>0 才允许单曲购买）")
+    @JsonSerialize(using = ToStringSerializer.class)
     private BigDecimal price;
 
     @Schema(description = "歌曲总时长（秒）")
