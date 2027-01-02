@@ -78,6 +78,102 @@ public class PayServiceImpl implements IPayService {
     }
 
     /** 下单/支付返回体：订单快照 + 当前会员状态（字段与 FastAPI 端保持一致） */
+    /** 会员订单快照返回体（getPendingVipOrder / cancelVipOrder 用，不含 user_vip 状态） */
+    private Map<String, Object> buildVipOrderSimplePayload(VipOrderEntity order) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("orderNo", order.getOrderNo());
+        data.put("payStatus", order.getPayStatus());
+        data.put("payType", order.getPayType());
+        data.put("payTime", order.getPayTime());
+        data.put("price", order.getPrice());
+        data.put("packageId", order.getPackageId());
+        data.put("packageName", order.getPackageName());
+        data.put("durationDays", order.getDurationDays());
+        data.put("vipStartTime", order.getVipStartTime());
+        data.put("vipExpireTime", order.getVipExpireTime());
+        data.put("createTime", order.getCreateTime());
+        return data;
+    }
+
+    /** 待支付会员订单返回体（getPendingVipOrder 的 data）；没有待支付订单时 hasPendingOrder=false、其余为 null */
+    private Map<String, Object> buildPendingVipOrderPayload(VipOrderEntity pending) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("hasPendingOrder", pending != null);
+        if (pending == null) {
+            data.put("orderNo", null);
+            data.put("payStatus", null);
+            data.put("payType", null);
+            data.put("payTime", null);
+            data.put("price", null);
+            data.put("packageId", null);
+            data.put("packageName", null);
+            data.put("durationDays", null);
+            data.put("vipStartTime", null);
+            data.put("vipExpireTime", null);
+            data.put("createTime", null);
+            return data;
+        }
+        data.putAll(buildVipOrderSimplePayload(pending));
+        return data;
+    }
+
+    @Override
+    public ResultEntity getPendingVipOrder(String userId) {
+        if (userId == null || userId.trim().isEmpty()) {
+            return ResultUtil.fail(null, "用户ID不能为空");
+        }
+        try {
+            VipOrderEntity pending = payMapper.getPendingVipOrder(userId);
+            return ResultUtil.success(buildPendingVipOrderPayload(pending));
+        } catch (Exception e) {
+            log.error("查询待支付会员订单失败: {}", e.getMessage(), e);
+            return ResultUtil.fail(null, "查询待支付会员订单失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 取消待支付的会员订单（pay_status 0 -> 2）。
+     * 只能取消自己的待支付订单；已支付不能取消；已取消幂等返回；不支持退款。
+     */
+    @Override
+    public ResultEntity cancelVipOrder(String userId, String orderNo) {
+        if (userId == null || userId.trim().isEmpty()) {
+            return ResultUtil.fail(null, "用户ID不能为空");
+        }
+        if (orderNo == null || orderNo.trim().isEmpty()) {
+            return ResultUtil.fail(null, "订单号不能为空");
+        }
+        String no = orderNo.trim();
+        VipOrderEntity order = payMapper.getVipOrderByNo(no);
+        if (order == null || !userId.equals(order.getUserId())) {
+            return ResultUtil.fail(null, "订单不存在");
+        }
+        int payStatus = order.getPayStatus() == null ? 0 : order.getPayStatus();
+        if (payStatus == 1) {
+            return ResultUtil.fail(null, "订单已支付，无法取消");
+        }
+        if (payStatus == 2) {
+            return ResultUtil.success(buildVipOrderSimplePayload(order), "订单已取消");
+        }
+        if (payStatus != 0) {
+            return ResultUtil.fail(null, "订单状态不可取消");
+        }
+        try {
+            int affected = payMapper.cancelVipOrder(no, userId);
+            VipOrderEntity fresh = payMapper.getVipOrderByNo(no);
+            if (affected != 1) {
+                if (fresh != null && fresh.getPayStatus() != null && fresh.getPayStatus() == 2) {
+                    return ResultUtil.success(buildVipOrderSimplePayload(fresh), "订单已取消");
+                }
+                return ResultUtil.fail(null, "订单已支付，无法取消");
+            }
+            return ResultUtil.success(buildVipOrderSimplePayload(fresh == null ? order : fresh), "订单已取消");
+        } catch (Exception e) {
+            log.error("取消会员订单失败: orderNo={}", no, e);
+            return ResultUtil.fail(null, "取消会员订单失败: " + e.getMessage());
+        }
+    }
+
     private Map<String, Object> buildVipOrderPayload(VipOrderEntity order) {
         UserVipEntity vip = payMapper.getUserVip(order.getUserId());
         boolean isForever = vip != null && Integer.valueOf(1).equals(vip.getIsForever());

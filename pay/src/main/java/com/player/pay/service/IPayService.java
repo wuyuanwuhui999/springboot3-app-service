@@ -19,6 +19,12 @@ public interface IPayService {
     /** 支付会员订单（mock 支付）并开通/续费会员 */
     ResultEntity payVipOrder(String userId, String orderNo);
 
+    /** 查询当前用户的待支付会员订单（vip_order.pay_status=0，取最新一笔） */
+    ResultEntity getPendingVipOrder(String userId);
+
+    /** 取消待支付的会员订单（pay_status 0 -> 2） */
+    ResultEntity cancelVipOrder(String userId, String orderNo);
+
     // ==================== 单曲购买（music_order 订单 + user_music_purchase 权益，永久有效） ====================
 
     /** 单曲售卖信息（歌名/歌手/封面/needVip/price/canBuy，不依赖用户身份） */

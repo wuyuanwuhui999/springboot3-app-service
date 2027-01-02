@@ -55,6 +55,29 @@
         limit 1
     </select>
 
+    <!-- 当前用户最近的待支付会员订单（pay_status=0） -->
+    <select id="getPendingVipOrder" resultType="com.player.pay.entity.VipOrderEntity">
+        select id, order_no as orderNo, user_id as userId, package_id as packageId, package_name as packageName,
+               price, duration_days as durationDays, pay_status as payStatus, pay_type as payType,
+               pay_time as payTime, transaction_id as transactionId,
+               vip_start_time as vipStartTime, vip_expire_time as vipExpireTime,
+               create_time as createTime, update_time as updateTime
+        from vip_order
+        where user_id = #{userId} and pay_status = 0
+        order by id desc
+        limit 1
+    </select>
+
+    <!-- 取消待支付会员订单（pay_status 0 -> 2，只改自己的待支付订单） -->
+    <update id="cancelVipOrder">
+        update vip_order
+        set pay_status = 2,
+            update_time = now()
+        where order_no = #{orderNo}
+          and user_id = #{userId}
+          and pay_status = 0
+    </update>
+
     <!-- 订单 待支付 -> 已支付（幂等：只更新 pay_status=0 的行） -->
     <update id="markVipOrderPaid">
         update vip_order

@@ -41,6 +41,21 @@ public class PayController {
     }
 
     // 支付会员订单（mock 支付，直接成功）并开通/续费会员
+    @GetMapping("/pay/getPendingVipOrder")
+    public ResultEntity getPendingVipOrder(
+            @RequestHeader(value = "X-User-Id", required = false) String userId
+    ) {
+        return payService.getPendingVipOrder(userId);
+    }
+
+    @PostMapping("/pay/cancelVipOrder")
+    public ResultEntity cancelVipOrder(
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            @RequestParam("orderNo") String orderNo
+    ) {
+        return payService.cancelVipOrder(userId, orderNo);
+    }
+
     @PostMapping("/pay/payVipOrder")
     public ResultEntity payVipOrder(
             @RequestParam(name = "orderNo", required = true) String orderNo,

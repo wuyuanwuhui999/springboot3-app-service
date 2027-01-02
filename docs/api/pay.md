@@ -26,6 +26,8 @@
 | GET | /service/pay/getVipPackageList | 查询会员套餐列表（上架的，按 sort 升序） | 否 |
 | POST | /service/pay/createVipOrder | 创建会员订单（待支付，返回 orderNo） | 需 |
 | POST | /service/pay/payVipOrder | 支付会员订单（mock 支付）并开通/续费会员 | 需 |
+| GET | /service/pay/getPendingVipOrder | 查询当前用户的待支付会员订单（vip_order.pay_status=0） | 需 |
+| POST | /service/pay/cancelVipOrder | 取消待支付的会员订单（待支付 -> 已取消） | 需 |
 | GET | /service/pay/getMusicSaleInfo | 查询单曲售卖信息（歌名/歌手/价格/能否购买） | 否 |
 | POST | /service/pay/createMusicOrder | 创建单曲订单（待支付，返回 orderNo） | 需 |
 | POST | /service/pay/payMusicOrder | 支付单曲订单（mock 支付）并写入已购权益（永久有效） | 需 |
@@ -51,6 +53,7 @@
 - **幂等**：`payVipOrder` 重复调用不会重复叠加天数（订单 `pay_status` 从 0 变 1 时用条件更新 + 行锁兜住），已支付时返回当前状态并 `msg="订单已支付，无需重复支付"`。
 - **不支持退款**：本项目不做退款功能（`payStatus` 只会是 0/1/2，不会出现 3）。
 - **只能支付自己的订单**：别人的订单返回 `status=FAIL, msg="订单不存在"`。
+- **取消待支付订单**：`cancelVipOrder` 只能取消自己的待支付订单（`payStatus` 0→2），已支付不能取消，已取消幂等；取消后 `user_vip` 不变，订单不能再支付（`payVipOrder` → 「订单状态不可支付」）；待支付订单查询用 `getPendingVipOrder`。
 
 **单曲购买规则**（与会员互不影响）：
 - **能买什么**：只有 `music.need_vip = 1` 且 `music.price > 0` 的歌可以单曲购买；免费歌提示「该歌曲为免费歌曲，无需购买」；`need_vip=1` 但没设价提示「该歌曲暂不支持单曲购买」。
@@ -369,6 +372,53 @@
 > 前端流程：点「购买单曲」→ 先调 `getPendingMusicOrder`：
 > `hasPendingOrder=true` → 直接用返回的 `orderNo` 调 `payMusicOrder` 继续支付，或 `cancelMusicOrder` 取消；
 > `hasPendingOrder=false` → 调 `createMusicOrder` 下单。
+
+## 会员订单待支付查询 / 取消（2026-01 新增）
+
+> 与单曲购买的同名能力对应（`getPendingMusicOrder` / `cancelMusicOrder`）；都读取 / 更新 `vip_order` 表。
+
+### 13. 查询待支付的会员订单
+
+`GET /service/pay/getPendingVipOrder`（Header：`X-User-Id`）
+
+- 查当前用户 `vip_order` 里 `pay_status=0` 的订单（最新一笔），用于会员页提示「您有待支付的订单」/ 下单前判断
+- 返回字段（没有待支付订单时 `hasPendingOrder=false`，其余订单字段为 `null`）：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| hasPendingOrder | bool | 是否有待支付的会员订单 |
+| orderNo | string? | 待支付订单号（拿去调 `payVipOrder` / `cancelVipOrder`） |
+| payStatus | int? | 固定 0（待支付） |
+| payType / payTime | string? | 待支付时都为 null |
+| price | number? | 订单金额快照（元） |
+| packageId / packageName / durationDays | — | 套餐快照 |
+| vipStartTime / vipExpireTime | string? | 待支付时为 null（支付后才回填） |
+| createTime | string? | 下单时间 |
+
+```json
+{"data":{"hasPendingOrder":true,"orderNo":"VIP202612312359590001","payStatus":0,"payType":null,"payTime":null,
+ "price":15.00,"packageId":1,"packageName":"月度套餐","durationDays":30,
+ "vipStartTime":null,"vipExpireTime":null,"createTime":"2026-12-31T23:59:59"},"status":"SUCCESS"}
+```
+
+没有待支付订单：
+
+```json
+{"data":{"hasPendingOrder":false,"orderNo":null,"payStatus":null,"payType":null,"payTime":null,"price":null,
+ "packageId":null,"packageName":null,"durationDays":null,"vipStartTime":null,"vipExpireTime":null,
+ "createTime":null},"status":"SUCCESS"}
+```
+
+### 14. 取消待支付的会员订单
+
+`POST /service/pay/cancelVipOrder?orderNo={orderNo}`（Header：`X-User-Id`）
+
+- 待支付（`payStatus=0`）→ `pay_status` 0→2，`status=SUCCESS`，`msg="订单已取消"`（`data` 为订单快照，`payStatus=2`）
+- 已取消（`payStatus=2`）→ 幂等返回 `SUCCESS`，`msg="订单已取消"`
+- 已支付（`payStatus=1`）→ `FAIL msg="订单已支付，无法取消"`；不存在 / 别人的订单 → `FAIL msg="订单不存在"`
+- 已取消的订单不能再支付（`payVipOrder` 返回 `FAIL msg="订单状态不可支付"`）
+- 取消不涉及退款（订单本来就没支付）；本项目不支持退款
+- 取消不会改动 `user_vip`（会员到期时间不变）
 
 ## 请求体实体字段
 

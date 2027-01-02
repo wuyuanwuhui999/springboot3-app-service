@@ -35,6 +35,12 @@ public interface PayMapper {
     /** 按订单号查订单 */
     VipOrderEntity getVipOrderByNo(@Param("orderNo") String orderNo);
 
+    /** 当前用户最近的待支付会员订单（pay_status=0） */
+    VipOrderEntity getPendingVipOrder(@Param("userId") String userId);
+
+    /** 取消待支付会员订单（pay_status 0 -> 2，只改自己的待支付订单；返回受影响行数） */
+    int cancelVipOrder(@Param("orderNo") String orderNo, @Param("userId") String userId);
+
     /** 订单 待支付 -> 已支付（幂等：只更新 pay_status=0 的行，返回受影响行数） */
     int markVipOrderPaid(@Param("orderNo") String orderNo,
                          @Param("payType") String payType,
